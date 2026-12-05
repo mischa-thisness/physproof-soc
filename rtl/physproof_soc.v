@@ -90,32 +90,96 @@ endmodule
 
 
 // =============================================================================
-// PhysProof-SoC v0.1 — Hardware Landauer Bit-Erasure & Toggle Counter
+// PhysProof-SoC v0.1 — 8-Bit Balanced Popcount Cell & 64-Bit Landauer Counter
+// Balanced 8x8 tree cuts critical path ~8x vs serial chain and enables
+// compositional hierarchical `yosys equiv` verification.
 // Matches PhysProofSoC.LandauerTile (bitErasures <= bitToggles <= 64).
 // =============================================================================
+module pp_popcount8 (
+    input  wire [7:0] x,
+    output wire [3:0] count
+);
+    wire [1:0] s0 = {1'b0, x[0]} + {1'b0, x[1]};
+    wire [1:0] s1 = {1'b0, x[2]} + {1'b0, x[3]};
+    wire [1:0] s2 = {1'b0, x[4]} + {1'b0, x[5]};
+    wire [1:0] s3 = {1'b0, x[6]} + {1'b0, x[7]};
+    wire [2:0] q0 = {1'b0, s0} + {1'b0, s1};
+    wire [2:0] q1 = {1'b0, s2} + {1'b0, s3};
+    assign count  = {1'b0, q0} + {1'b0, q1};
+endmodule
+
 module pp_landauer_counter (
     input  wire [63:0] old_val,
     input  wire [63:0] new_val,
-    output reg  [6:0]  erasure_delta,
-    output reg  [6:0]  toggle_delta
+    output wire [6:0]  erasure_delta,
+    output wire [6:0]  toggle_delta
 );
-    wire [63:0] erased_bits = old_val & (~new_val);
+    wire [63:0] erased_bits  = old_val & (~new_val);
     wire [63:0] toggled_bits = old_val ^ new_val;
-    integer i;
-    always @(*) begin
-        erasure_delta = 7'd0;
-        toggle_delta  = 7'd0;
-        for (i = 0; i < 64; i = i + 1) begin
-            erasure_delta = erasure_delta + {6'd0, erased_bits[i]};
-            toggle_delta  = toggle_delta  + {6'd0, toggled_bits[i]};
-        end
-    end
+
+    wire [3:0] e0, e1, e2, e3, e4, e5, e6, e7;
+    wire [3:0] t0, t1, t2, t3, t4, t5, t6, t7;
+
+    pp_popcount8 u_e0 (.x(erased_bits[7:0]),   .count(e0));
+    pp_popcount8 u_e1 (.x(erased_bits[15:8]),  .count(e1));
+    pp_popcount8 u_e2 (.x(erased_bits[23:16]), .count(e2));
+    pp_popcount8 u_e3 (.x(erased_bits[31:24]), .count(e3));
+    pp_popcount8 u_e4 (.x(erased_bits[39:32]), .count(e4));
+    pp_popcount8 u_e5 (.x(erased_bits[47:40]), .count(e5));
+    pp_popcount8 u_e6 (.x(erased_bits[55:48]), .count(e6));
+    pp_popcount8 u_e7 (.x(erased_bits[63:56]), .count(e7));
+
+    pp_popcount8 u_t0 (.x(toggled_bits[7:0]),   .count(t0));
+    pp_popcount8 u_t1 (.x(toggled_bits[15:8]),  .count(t1));
+    pp_popcount8 u_t2 (.x(toggled_bits[23:16]), .count(t2));
+    pp_popcount8 u_t3 (.x(toggled_bits[31:24]), .count(t3));
+    pp_popcount8 u_t4 (.x(toggled_bits[39:32]), .count(t4));
+    pp_popcount8 u_t5 (.x(toggled_bits[47:40]), .count(t5));
+    pp_popcount8 u_t6 (.x(toggled_bits[55:48]), .count(t6));
+    pp_popcount8 u_t7 (.x(toggled_bits[63:56]), .count(t7));
+
+    wire [4:0] es0 = {1'b0, e0} + {1'b0, e1};
+    wire [4:0] es1 = {1'b0, e2} + {1'b0, e3};
+    wire [4:0] es2 = {1'b0, e4} + {1'b0, e5};
+    wire [4:0] es3 = {1'b0, e6} + {1'b0, e7};
+    wire [5:0] eq0 = {1'b0, es0} + {1'b0, es1};
+    wire [5:0] eq1 = {1'b0, es2} + {1'b0, es3};
+    assign erasure_delta = {1'b0, eq0} + {1'b0, eq1};
+
+    wire [4:0] ts0 = {1'b0, t0} + {1'b0, t1};
+    wire [4:0] ts1 = {1'b0, t2} + {1'b0, t3};
+    wire [4:0] ts2 = {1'b0, t4} + {1'b0, t5};
+    wire [4:0] ts3 = {1'b0, t6} + {1'b0, t7};
+    wire [5:0] tq0 = {1'b0, ts0} + {1'b0, ts1};
+    wire [5:0] tq1 = {1'b0, ts2} + {1'b0, ts3};
+    assign toggle_delta = {1'b0, tq0} + {1'b0, tq1};
 endmodule
 
 // =============================================================================
-// PhysProof-SoC v0.1 — 4-Entry Priority Hardware-Locked PMP Firewall
-// Instantiates 4x verified pp_pmp_lock_byte latches; matches LeanOS.Rv64.pmpAllowRaw.
+// PhysProof-SoC v0.1 — Single PMP Entry Matcher & 4-Entry Priority Firewall
+// Modularized for compositional `yosys equiv`; matches LeanOS.Rv64.pmpAllowRaw.
 // =============================================================================
+module pp_pmp_entry (
+    input  wire [7:0]  cfg,
+    input  wire [63:0] prev_addr,
+    input  wire [63:0] cur_addr,
+    input  wire [63:0] pa,
+    output wire        matched
+);
+    wire [1:0]  amode = cfg[4:3];
+    wire        napot_all = ((cur_addr & 64'h001FFFFFFFFFFFFF) == 64'h001FFFFFFFFFFFFF);
+    wire [63:0] napot_mask = ((cur_addr ^ (cur_addr + 64'd1)) << 2) | 64'd3;
+    wire        napot_hit  = napot_all ? 1'b1 : (((pa ^ (cur_addr << 2)) & (~napot_mask)) == 64'd0);
+    wire        tor_hit    = ((prev_addr << 2) <= pa) && (pa < (cur_addr << 2));
+    wire        na4_hit    = (((pa ^ (cur_addr << 2)) & (~64'd3)) == 64'd0);
+
+    assign matched =
+        (amode == 2'd0) ? 1'b0 :
+        (amode == 2'd1) ? tor_hit :
+        (amode == 2'd2) ? na4_hit :
+                          napot_hit;
+endmodule
+
 module pp_pmp_firewall (
     input  wire [1:0]  priv_mode,
     input  wire [63:0] pmpcfg0,
@@ -134,55 +198,22 @@ module pp_pmp_firewall (
     wire [7:0] cfg3 = pmpcfg0[31:24];
     assign lock_bits = {cfg3[7], cfg2[7], cfg1[7], cfg0[7]};
 
-    function [0:0] napot_match;
-        input [63:0] pmpaddr;
-        input [63:0] pa;
-        reg   [63:0] mask;
-        begin
-            if ((pmpaddr & 64'h001FFFFFFFFFFFFF) == 64'h001FFFFFFFFFFFFF) begin
-                napot_match = 1'b1;
-            end else begin
-                mask = ((pmpaddr ^ (pmpaddr + 64'd1)) << 2) | 64'd3;
-                napot_match = (((pa ^ (pmpaddr << 2)) & (~mask)) == 64'd0);
-            end
-        end
-    endfunction
+    wire m0, m1, m2, m3;
+    pp_pmp_entry u_e0 (.cfg(cfg0), .prev_addr(64'd0),    .cur_addr(pmpaddr0), .pa(paddr), .matched(m0));
+    pp_pmp_entry u_e1 (.cfg(cfg1), .prev_addr(pmpaddr0), .cur_addr(pmpaddr1), .pa(paddr), .matched(m1));
+    pp_pmp_entry u_e2 (.cfg(cfg2), .prev_addr(pmpaddr1), .cur_addr(pmpaddr2), .pa(paddr), .matched(m2));
+    pp_pmp_entry u_e3 (.cfg(cfg3), .prev_addr(pmpaddr2), .cur_addr(pmpaddr3), .pa(paddr), .matched(m3));
 
-    function [0:0] entry_match;
-        input [7:0]  cfg;
-        input [63:0] prev_addr;
-        input [63:0] cur_addr;
-        input [63:0] pa;
-        reg   [1:0]  amode;
-        begin
-            amode = cfg[4:3];
-            if (amode == 2'd0)      entry_match = 1'b0;
-            else if (amode == 2'd1) entry_match = ((prev_addr << 2) <= pa) && (pa < (cur_addr << 2));
-            else if (amode == 2'd2) entry_match = (((pa ^ (cur_addr << 2)) & (~64'd3)) == 64'd0);
-            else                    entry_match = napot_match(cur_addr, pa);
-        end
-    endfunction
-
-    function [0:0] check_cfg;
-        input [1:0] priv;
-        input [7:0] cfg;
-        input [7:0] acc;
-        begin
-            if ((priv == 2'd3) && (cfg[7] == 1'b0)) check_cfg = 1'b1;
-            else                                    check_cfg = ((cfg & acc) == acc);
-        end
-    endfunction
-
-    wire m0 = entry_match(cfg0, 64'd0,    pmpaddr0, paddr);
-    wire m1 = entry_match(cfg1, pmpaddr0, pmpaddr1, paddr);
-    wire m2 = entry_match(cfg2, pmpaddr1, pmpaddr2, paddr);
-    wire m3 = entry_match(cfg3, pmpaddr2, pmpaddr3, paddr);
+    wire a0 = ((priv_mode == 2'd3) && (cfg0[7] == 1'b0)) ? 1'b1 : ((cfg0 & access_mask) == access_mask);
+    wire a1 = ((priv_mode == 2'd3) && (cfg1[7] == 1'b0)) ? 1'b1 : ((cfg1 & access_mask) == access_mask);
+    wire a2 = ((priv_mode == 2'd3) && (cfg2[7] == 1'b0)) ? 1'b1 : ((cfg2 & access_mask) == access_mask);
+    wire a3 = ((priv_mode == 2'd3) && (cfg3[7] == 1'b0)) ? 1'b1 : ((cfg3 & access_mask) == access_mask);
 
     assign allow_out =
-        m0 ? check_cfg(priv_mode, cfg0, access_mask) :
-        m1 ? check_cfg(priv_mode, cfg1, access_mask) :
-        m2 ? check_cfg(priv_mode, cfg2, access_mask) :
-        m3 ? check_cfg(priv_mode, cfg3, access_mask) :
+        m0 ? a0 :
+        m1 ? a1 :
+        m2 ? a2 :
+        m3 ? a3 :
              (priv_mode == 2'd3);
 endmodule
 

@@ -82,18 +82,22 @@ def find_bin(name: str, extra_dirs: list[pathlib.Path] | None = None) -> str | N
 
 def run_cmd(cmd: list[str], cwd: pathlib.Path = ROOT, timeout: int = 300) -> tuple[int, str, float]:
     t0 = time.monotonic()
-    proc = subprocess.run(
-        cmd,
-        cwd=str(cwd),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
-    dt = round(time.monotonic() - t0, 3)
-    return proc.returncode, proc.stdout, dt
+    try:
+        proc = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+        )
+        dt = round(time.monotonic() - t0, 3)
+        return proc.returncode, proc.stdout, dt
+    except subprocess.TimeoutExpired as exc:
+        dt = round(time.monotonic() - t0, 3)
+        return 124, f"TIMEOUT after {timeout}s: {' '.join(cmd)}\n{exc.stdout or ''}", dt
 
 
 def sha256_file(path: pathlib.Path) -> str:
@@ -344,20 +348,40 @@ def stage_linux_eda() -> dict[str, Any]:
             }
         eda["yosys_ecp5"] = {"status": "pass" if ecp5_ok else "fail", "modules": ecp5_stats}
 
-        # 2. Formal gate-level equivalence (`yosys equiv`) between RTL and synthesized gates
+        # 2. Compositional gate-level equivalence (`yosys equiv`) between RTL and synthesized gates
+        # Leaf cells are checked flat; hierarchical parents treat verified leaf cells as blackboxes
+        # (compositional transitivity avoids monolithic 64-bit popcount/adder CDCL blowup).
+        equiv_specs: list[tuple[str, list[str]]] = [
+            ("pp_vault_gate", []),
+            ("pp_pmp_lock_byte", []),
+            ("pp_popcount8", []),
+            ("pp_landauer_counter", ["pp_popcount8"]),
+            ("pp_pmp_entry", []),
+            ("pp_pmp_firewall", ["pp_pmp_entry"]),
+        ]
         equiv_results: dict[str, Any] = {}
         equiv_ok = True
-        for mod in ("pp_vault_gate", "pp_pmp_lock_byte", "pp_landauer_counter", "pp_pmp_firewall"):
+        for mod, blackboxes in equiv_specs:
+            bb_cmd = "".join(f"blackbox {b}; " for b in blackboxes)
             ys_eq = (
-                f"read_verilog {rtl.as_posix()}; prep -top {mod}; design -stash gold; "
-                f"read_verilog {rtl.as_posix()}; synth -top {mod}; design -stash gate; "
+                f"read_verilog {rtl.as_posix()}; hierarchy -check -top {mod}; {bb_cmd}"
+                f"proc; opt; design -stash gold; "
+                f"read_verilog {rtl.as_posix()}; hierarchy -check -top {mod}; {bb_cmd}"
+                f"synth -top {mod}; design -stash gate; "
                 f"design -copy-from gold -as gold {mod}; design -copy-from gate -as gate {mod}; "
-                f"equiv_make gold gate equiv; prep -top equiv; equiv_simple -undef; equiv_status -assert"
+                + "".join(f"design -copy-from gold -as {b} {b}; " for b in blackboxes)
+                + "equiv_make gold gate equiv; prep -top equiv; "
+                "equiv_struct; equiv_simple -undef; equiv_status -assert"
             )
-            rc, out, dt = run_cmd([yosys, "-q", "-p", ys_eq])
+            rc, out, dt = run_cmd([yosys, "-q", "-p", ys_eq], timeout=120)
             if rc != 0:
                 equiv_ok = False
-            equiv_results[mod] = {"status": "proved_equiv" if rc == 0 else "fail", "elapsed_s": dt}
+            equiv_results[mod] = {
+                "status": "proved_equiv" if rc == 0 else "fail",
+                "elapsed_s": dt,
+                "compositional_submodules": blackboxes,
+                **({"diagnostic": scrub(out.strip())[:300]} if rc != 0 else {}),
+            }
         eda["yosys_equiv"] = {"status": "pass" if equiv_ok else "fail", "modules": equiv_results}
 
     return eda
