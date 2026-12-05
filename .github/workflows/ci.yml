@@ -56,3 +56,93 @@ jobs:
             build/ledger.json
             rtl/physproof_soc.v
             crates/soc-wasm/target/wasm32-unknown-unknown/release/physproof_soc_wasm.wasm
+
+  sky130-librelane:
+    name: SKY130A Physical Silicon Loop (LibreLane 3.0.17 -> GDSII + PPLS)
+    needs: [verify-soc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PDK_ROOT: /home/runner/.ciel
+      LIBRELANE_VERSION: "3.0.17"
+    steps:
+      - name: Checkout physproof-soc
+        uses: actions/checkout@v4
+
+      - name: Download Verified RTL & Manifest from verify-soc
+        uses: actions/download-artifact@v4
+        with:
+          name: physproof-soc-v0.1-verified
+          path: .
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Cache SKY130A PDK (Ciel)
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.ciel
+          key: ciel-sky130A-librelane-${{ env.LIBRELANE_VERSION }}
+
+      - name: Install LibreLane ${{ env.LIBRELANE_VERSION }}
+        run: |
+          mkdir -p "$PDK_ROOT" runs/sky130_guard build
+          pip install --no-cache-dir "librelane==${LIBRELANE_VERSION}"
+
+      - name: Harden tt_um_physproof_guard to SKY130A GDSII (LibreLane)
+        env:
+          PHYSPROOF_LIVE_TOKEN: ${{ secrets.PHYSPROOF_LIVE_TOKEN }}
+          PHYSPROOF_ENDPOINT: ${{ vars.PHYSPROOF_SYNC_URL || 'https://physproof.thisness.us/' }}
+        run: |
+          if [ -n "$PHYSPROOF_LIVE_TOKEN" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            python3 -c 'import os, sys; sys.path.insert(0, "scripts"); from extract_sky130_ppls import stream_live; stream_live(os.environ["PHYSPROOF_ENDPOINT"], os.environ["PHYSPROOF_LIVE_TOKEN"], "status", "PhysProofSoC.SKY130", "[SKY130] Running LibreLane 3.0.17 RTL-to-GDSII (sky130A) on tt_um_physproof_guard...", True)' || true
+          fi
+          python3 -m librelane \
+            --pdk-root "$PDK_ROOT" \
+            --docker-no-tty \
+            --dockerized \
+            --pdk sky130A \
+            --run-tag sky130_guard \
+            --force-run-dir runs/sky130_guard \
+            --hide-progress-bar \
+            eda/sky130_guard.json
+
+      - name: Extract Real SKY130 DEF/LEF Geometry -> PPLS (/soc-die.bin) & Publish
+        env:
+          PHYSPROOF_SYNC_TOKEN: ${{ secrets.PHYSPROOF_SYNC_TOKEN }}
+          PHYSPROOF_LIVE_TOKEN: ${{ secrets.PHYSPROOF_LIVE_TOKEN }}
+          PHYSPROOF_ENDPOINT: ${{ vars.PHYSPROOF_SYNC_URL || 'https://physproof.thisness.us/' }}
+        run: |
+          EXTRA_FLAGS=""
+          if [ "${{ github.ref }}" = "refs/heads/main" ] && { [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; }; then
+            if [ -n "$PHYSPROOF_SYNC_TOKEN" ]; then
+              EXTRA_FLAGS="$EXTRA_FLAGS --publish"
+            fi
+            if [ -n "$PHYSPROOF_LIVE_TOKEN" ]; then
+              EXTRA_FLAGS="$EXTRA_FLAGS --stream"
+            fi
+          fi
+          python3 scripts/extract_sky130_ppls.py \
+            --run-dir runs/sky130_guard \
+            --design tt_um_physproof_guard \
+            --out-ppls build/soc-die.bin \
+            --out-metrics build/sky130_metrics.json \
+            --merge-manifest build/soc.json \
+            $EXTRA_FLAGS
+          cat build/sky130_metrics.json
+
+      - name: Upload SKY130A GDSII, DEF, Signoff Metrics & PPLS Binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: physproof-soc-sky130-gdsii
+          path: |
+            build/soc-die.bin
+            build/sky130_metrics.json
+            build/soc.json
+            runs/sky130_guard/final/gds/tt_um_physproof_guard.gds
+            runs/sky130_guard/final/def/tt_um_physproof_guard.def
+            runs/sky130_guard/final/metrics.json
+            runs/sky130_guard/final/nl/tt_um_physproof_guard.nl.v

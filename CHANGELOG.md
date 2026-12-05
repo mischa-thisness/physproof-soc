@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-05
+
+### Added
+- **Real SKY130A Physical Silicon Loop (`eda/sky130_guard.json`, `scripts/extract_sky130_ppls.py`, `.github/workflows/ci.yml`):**
+  - Added LibreLane `3.0.17` (`sky130A` / `sky130_fd_sc_hd`, `SYNTH_HIERARCHY_MODE: "deferred_flatten"`, `SYNTH_AUTONAME: true`, 50 MHz target clock) RTL-to-GDSII signoff flow for `tt_um_physproof_guard` (`pp_vault_gate` + `pp_pmp_lock_byte` + `pp_mac61_unit`).
+  - Added `scripts/extract_sky130_ppls.py` to parse genuine OpenROAD DEF cell coordinates, exact SKY130 LEF macro dimensions, and OpenSTA/Magic/Netgen signoff metrics into the compact `PPLS` v1 binary (`build/soc-die.bin`) and `build/sky130_metrics.json` (strictly zero synthetic geometry).
+  - Wired the `sky130-librelane` CI job (gated behind `verify-soc`) to harden GDSII, publish `soc/soc-die.bin` + SKY130-enriched `soc/manifest.json` to `https://physproof.thisness.us/` R2, and stream signoff telemetry to `room=soc`.
+
 ## [0.1.1] - 2026-12-05
 ### Changed
 - **Zero-`.bss` `soc.wasm` Twin (`139,046 B` -> `12,549 B`, `11.1×` smaller):** Switched `GLOBAL_SOC` static initialization in `crates/soc-wasm/src/lib.rs` to zero-initialized `.bss` with lazy reset on first call, enabled Binaryen `wasm-opt -Oz` in `scripts/soc_loop.py`, pinned compile-time `size_of::<WireSample>() == 56`, and added read-only hardware inspection ABI exports (`soc_wire_sample_stride`, `soc_wire_ring_total`, `soc_pmpcfg0`, `soc_pmpaddr`, `soc_mtval`, `soc_mepc`, `soc_priv_mode`, `soc_phase`, `soc_reg`, `soc_mem_read_u64`, `soc_mac61_state`).
