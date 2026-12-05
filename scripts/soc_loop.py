@@ -294,7 +294,9 @@ def stage_linux_eda() -> dict[str, Any]:
         v_dt = 0.0
         v_msgs: list[str] = []
         for top in v_tops:
-            rc, out, dt = run_cmd([verilator, "--lint-only", "-Wall", "-Wno-UNUSEDSIGNAL", "--top-module", top, str(rtl)])
+            rc, out, dt = run_cmd(
+                [verilator, "--lint-only", "-Wall", "-Wno-UNUSEDSIGNAL", "-Wno-DECLFILENAME", "--top-module", top, str(rtl)]
+            )
             v_dt += dt
             if rc != 0:
                 v_ok = False
@@ -447,11 +449,14 @@ def main() -> int:
     if do_stream:
         stream_event(args.endpoint, args.room, token, kind="status", text="[5/5 EDA] Running Verilator / Icarus TB / Yosys ECP5 + equiv...")
     eda_res = stage_linux_eda()
+    eda_failed = False
     for k, v in eda_res.items():
-        print(f"  [EDA {k}] {v.get('status')}")
+        print(f"  [EDA {k}] {v.get('status')}", flush=True)
         if v.get("status") in ("fail", "compile_fail"):
-            print(json.dumps(v, indent=2))
-            return 1
+            print(json.dumps(v, indent=2), flush=True)
+            eda_failed = True
+    if eda_failed:
+        return 1
 
     manifest = {
         "schema": "physproof-soc-manifest/v1",
