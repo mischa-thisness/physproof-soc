@@ -1,0 +1,15 @@
+.lake/
+build/
+target/
+crates/*/target/
+rtl/obj_dir/
+*.vcd
+*.fst
+*.o
+*.so
+*.dll
+*.exe
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db

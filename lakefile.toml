@@ -1,0 +1,33 @@
+name = "PhysProofSoC"
+version = "0.1.0"
+defaultTargets = [
+  "PhysProofSoC.RtlIr",
+  "PhysProofSoC.Mac61Tile",
+  "PhysProofSoC.LandauerTile",
+  "PhysProofSoC.SocCore",
+  "PhysProofSoC.RefinementProof",
+  "PhysProofSoC.BootVerification",
+  "PhysProofSoC.SiliconScopeLedger",
+  "emit_soc"
+]
+
+[[require]]
+name = "LeanOS"
+git = "https://github.com/mischa-thisness/lean-os.git"
+rev = "a395053b8402963b35f2036cee4550eddd860498"
+
+[[lean_lib]]
+name = "PhysProofSoC"
+roots = [
+  "PhysProofSoC.RtlIr",
+  "PhysProofSoC.Mac61Tile",
+  "PhysProofSoC.LandauerTile",
+  "PhysProofSoC.SocCore",
+  "PhysProofSoC.RefinementProof",
+  "PhysProofSoC.BootVerification",
+  "PhysProofSoC.SiliconScopeLedger"
+]
+
+[[lean_exe]]
+name = "emit_soc"
+root = "PhysProofSoC.EmitMain"

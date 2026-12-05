@@ -1,0 +1,44 @@
+name: PhysProof-SoC Verification & Open-Silicon EDA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify-soc:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout physproof-soc
+        uses: actions/checkout@v4
+
+      - name: Install Open-Source Linux EDA (Verilator, Icarus Verilog, Yosys)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends verilator iverilog yosys
+
+      - name: Install Rust + wasm32-unknown-unknown
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install Lean 4 (elan)
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Run Full PhysProof-SoC Gatekeeper (Lean Kernel + Axioms + 6 HW Mutants + Wasm + Verilator + Icarus TB + Yosys ECP5 & Equiv)
+        run: |
+          python3 scripts/soc_loop.py --out build/soc.json
+          cat build/soc.json
+
+      - name: Upload Verified SoC Manifest & Emitted Verilog
+        uses: actions/upload-artifact@v4
+        with:
+          name: physproof-soc-v0.1-verified
+          path: |
+            build/soc.json
+            build/roms_manifest.json
+            rtl/physproof_soc.v
+            crates/soc-wasm/target/wasm32-unknown-unknown/release/physproof_soc_wasm.wasm
