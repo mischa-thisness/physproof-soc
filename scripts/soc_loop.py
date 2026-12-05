@@ -371,7 +371,7 @@ def stage_linux_eda() -> dict[str, Any]:
                 f"read_verilog {rtl.as_posix()}; hierarchy -check -top {mod}; {bb_cmd}"
                 f"synth -top {mod}; design -stash gate; "
                 f"design -copy-from gold -as gold {mod}; design -copy-from gate -as gate {mod}; "
-                + "".join(f"design -copy-from gold -as {b} {b}; " for b in blackboxes)
+                + "".join(f"design -copy-from gold -as {b} ={b}; " for b in blackboxes)
                 + "equiv_make gold gate equiv; prep -top equiv; "
                 "equiv_struct; equiv_simple -undef; equiv_status -assert"
             )
