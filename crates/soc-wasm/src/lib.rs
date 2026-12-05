@@ -173,7 +173,7 @@ fn sext(v: u64, bits: u32) -> u64 {
     (((v << shift) as i64) >> shift) as u64
 }
 
-/// 64-byte ABI-stable logic-analyzer wire sample exposed to `physproof.thisness.us/#soc`.
+/// 56-byte ABI-stable logic-analyzer wire sample exposed to `physproof.thisness.us/#soc`.
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug, PartialEq, Eq)]
 pub struct WireSample {
@@ -192,6 +192,8 @@ pub struct WireSample {
     pub toggle_delta: u8,
     pub uart_tx_byte: u8,
 }
+
+const _: () = assert!(core::mem::size_of::<WireSample>() == 56);
 
 #[derive(Clone)]
 struct ArchState {
@@ -212,6 +214,25 @@ struct ArchState {
 }
 
 impl ArchState {
+    const fn zeroed() -> Self {
+        Self {
+            pc: 0,
+            regs: [0; 32],
+            pmpcfg0: 0,
+            pmpaddr: [0; 4],
+            mstatus: 0,
+            mtvec: 0,
+            mepc: 0,
+            mcause: 0,
+            mtval: 0,
+            satp: 0,
+            mcycle: 0,
+            priv_mode: 0,
+            halted: false,
+            trapped: false,
+        }
+    }
+
     const fn new() -> Self {
         Self {
             pc: RESET_PC,
@@ -354,6 +375,7 @@ impl ArchState {
 
 /// Complete cycle-accurate `PhysProof-SoC v0.1` instance.
 pub struct SocMachine {
+    initialized: bool,
     arch: ArchState,
     pending_arch: ArchState,
     mem: [u8; DRAM_SIZE],
@@ -386,8 +408,38 @@ const ZERO_SAMPLE: WireSample = WireSample {
 };
 
 impl SocMachine {
+    const fn zeroed() -> Self {
+        Self {
+            initialized: false,
+            arch: ArchState::zeroed(),
+            pending_arch: ArchState::zeroed(),
+            mem: [0; DRAM_SIZE],
+            pending_mem_write: None,
+            phase: 0,
+            clk_count: 0,
+            ir: 0,
+            fetch_fault: false,
+            mac_k1: 0,
+            mac_k2: 0,
+            mac_msg: 0,
+            mac_exp: 0,
+            pending_mac: [0; 4],
+            merasure: 0,
+            mtoggle: 0,
+            pending_erasures: 0,
+            pending_toggles: 0,
+            pending_uart_valid: false,
+            pending_uart_byte: 0,
+            uart_buf: [0; UART_BUF_CAP],
+            uart_len: 0,
+            wire_ring: [ZERO_SAMPLE; WIRE_RING_CAP],
+            wire_len: 0,
+        }
+    }
+
     pub const fn new() -> Self {
         Self {
+            initialized: true,
             arch: ArchState::new(),
             pending_arch: ArchState::new(),
             mem: [0; DRAM_SIZE],
@@ -415,6 +467,7 @@ impl SocMachine {
     }
 
     pub fn reset(&mut self) {
+        self.initialized = true;
         self.arch = ArchState::new();
         self.pending_arch = ArchState::new();
         self.mem.fill(0);
@@ -1020,15 +1073,20 @@ impl SocMachine {
 struct SocCell(core::cell::UnsafeCell<SocMachine>);
 unsafe impl Sync for SocCell {}
 
-static GLOBAL_SOC: SocCell = SocCell(core::cell::UnsafeCell::new(SocMachine::new()));
+static GLOBAL_SOC: SocCell = SocCell(core::cell::UnsafeCell::new(SocMachine::zeroed()));
 
 fn soc_mut() -> &'static mut SocMachine {
-    unsafe { &mut *GLOBAL_SOC.0.get() }
+    let s = unsafe { &mut *GLOBAL_SOC.0.get() };
+    if !s.initialized {
+        s.reset();
+    }
+    s
 }
 
 #[no_mangle]
 pub extern "C" fn soc_reset() {
-    soc_mut().reset();
+    let s = unsafe { &mut *GLOBAL_SOC.0.get() };
+    s.reset();
 }
 
 #[no_mangle]
@@ -1070,6 +1128,16 @@ pub extern "C" fn soc_wire_ring_len() -> usize {
 }
 
 #[no_mangle]
+pub extern "C" fn soc_wire_ring_total() -> usize {
+    soc_mut().wire_len
+}
+
+#[no_mangle]
+pub extern "C" fn soc_wire_sample_stride() -> usize {
+    core::mem::size_of::<WireSample>()
+}
+
+#[no_mangle]
 pub extern "C" fn soc_merasure() -> u64 { soc_mut().merasure }
 #[no_mangle]
 pub extern "C" fn soc_mtoggle() -> u64 { soc_mut().mtoggle }
@@ -1078,7 +1146,45 @@ pub extern "C" fn soc_pc() -> u64 { soc_mut().arch.pc }
 #[no_mangle]
 pub extern "C" fn soc_mcause() -> u64 { soc_mut().arch.mcause }
 #[no_mangle]
+pub extern "C" fn soc_mtval() -> u64 { soc_mut().arch.mtval }
+#[no_mangle]
+pub extern "C" fn soc_mepc() -> u64 { soc_mut().arch.mepc }
+#[no_mangle]
+pub extern "C" fn soc_pmpcfg0() -> u64 { soc_mut().arch.pmpcfg0 }
+#[no_mangle]
+pub extern "C" fn soc_pmpaddr(idx: u32) -> u64 {
+    let s = soc_mut();
+    let i = idx as usize;
+    if i < 4 { s.arch.pmpaddr[i] } else { 0 }
+}
+#[no_mangle]
+pub extern "C" fn soc_priv_mode() -> u32 { soc_mut().arch.priv_mode as u32 }
+#[no_mangle]
+pub extern "C" fn soc_phase() -> u32 { soc_mut().phase as u32 }
+#[no_mangle]
 pub extern "C" fn soc_halted() -> u32 { if soc_mut().arch.halted { 1 } else { 0 } }
+#[no_mangle]
+pub extern "C" fn soc_trapped() -> u32 { if soc_mut().arch.trapped { 1 } else { 0 } }
+#[no_mangle]
+pub extern "C" fn soc_reg(idx: u32) -> u64 { soc_mut().arch.r(idx as usize) }
+#[no_mangle]
+pub extern "C" fn soc_mem_read_u64(addr: u64) -> u64 {
+    let s = soc_mut();
+    if in_dram_range(addr, 8) { s.mem_u64(addr) } else { 0 }
+}
+#[no_mangle]
+pub extern "C" fn soc_mac61_state(which: u32) -> u64 {
+    let s = soc_mut();
+    match which {
+        0 => s.mac_k1,
+        1 => s.mac_k2,
+        2 => s.mac_msg,
+        3 => hw_mac61(s.mac_k1, s.mac_k2, s.mac_msg),
+        4 => s.mac_exp,
+        5 => if hw_mac61(s.mac_k1, s.mac_k2, s.mac_msg) == s.mac_exp { 1 } else { 0 },
+        _ => 0,
+    }
+}
 #[no_mangle]
 pub extern "C" fn soc_mac61_eval(k1: u64, k2: u64, msg: u64) -> u64 { hw_mac61(k1, k2, msg) }
 

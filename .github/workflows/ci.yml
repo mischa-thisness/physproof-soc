@@ -13,10 +13,10 @@ jobs:
       - name: Checkout physproof-soc
         uses: actions/checkout@v4
 
-      - name: Install Open-Source Linux EDA (Verilator, Icarus Verilog, Yosys)
+      - name: Install Open-Source Linux EDA (Verilator, Icarus Verilog, Yosys, Binaryen)
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends verilator iverilog yosys
+          sudo apt-get install -y --no-install-recommends verilator iverilog yosys binaryen
 
       - name: Install Rust + wasm32-unknown-unknown
         uses: dtolnay/rust-toolchain@stable
@@ -28,9 +28,22 @@ jobs:
           curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Run Full PhysProof-SoC Gatekeeper (Lean Kernel + Axioms + 6 HW Mutants + Wasm + Verilator + Icarus TB + Yosys ECP5 & Equiv)
+      - name: Run Full PhysProof-SoC Gatekeeper & Sync Live Observatory (R2 + room=soc)
+        env:
+          PHYSPROOF_SYNC_TOKEN: ${{ secrets.PHYSPROOF_SYNC_TOKEN }}
+          PHYSPROOF_LIVE_TOKEN: ${{ secrets.PHYSPROOF_LIVE_TOKEN }}
+          PHYSPROOF_ENDPOINT: ${{ vars.PHYSPROOF_SYNC_URL || 'https://physproof.thisness.us/' }}
         run: |
-          python3 scripts/soc_loop.py --out build/soc.json
+          FLAGS="--out build/soc.json"
+          if [ "${{ github.ref }}" = "refs/heads/main" ] && { [ "${{ github.event_name }}" = "push" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; }; then
+            if [ -n "$PHYSPROOF_LIVE_TOKEN" ]; then
+              FLAGS="$FLAGS --stream"
+            fi
+            if [ -n "$PHYSPROOF_SYNC_TOKEN" ]; then
+              FLAGS="$FLAGS --publish"
+            fi
+          fi
+          python3 scripts/soc_loop.py $FLAGS
           cat build/soc.json
 
       - name: Upload Verified SoC Manifest & Emitted Verilog
@@ -40,5 +53,6 @@ jobs:
           path: |
             build/soc.json
             build/roms_manifest.json
+            build/ledger.json
             rtl/physproof_soc.v
             crates/soc-wasm/target/wasm32-unknown-unknown/release/physproof_soc_wasm.wasm

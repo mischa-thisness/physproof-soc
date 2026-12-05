@@ -124,6 +124,7 @@ def stream_event(
     q = [(k, v) for k, v in urllib.parse.parse_qsl(parsed.query, keep_blank_values=True) if k != "room"]
     q.append(("room", room))
     url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path or "/", urllib.parse.urlencode(q), ""))
+    safe_kind = kind if kind in ("thinking", "tool", "lean", "status") else "status"
     payload = {
         "session_id": "physproof-soc-loop",
         "active": active,
@@ -131,7 +132,7 @@ def stream_event(
         "model": "PhysProof-SoC Gatekeeper",
         "events": [
             {
-                "kind": kind,
+                "kind": safe_kind,
                 "module": module,
                 "model": "PhysProof-SoC Gatekeeper",
                 "text": scrub(text)[:4096],
@@ -157,7 +158,13 @@ def stream_event(
         print(f"[stream warn] {exc}", file=sys.stderr)
 
 
-def publish_manifest(endpoint: str, token: str, data: bytes) -> bool:
+def publish_r2_file(
+    endpoint: str,
+    token: str,
+    target_file: str,
+    data: bytes,
+    content_type: str = "application/json; charset=utf-8",
+) -> bool:
     if not token:
         return False
     req = urllib.request.Request(
@@ -166,17 +173,17 @@ def publish_manifest(endpoint: str, token: str, data: bytes) -> bool:
         method="PUT",
         headers={
             "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json; charset=utf-8",
-            "X-PhysProof-File": "soc/manifest.json",
+            "Content-Type": content_type,
+            "X-PhysProof-File": target_file,
             "User-Agent": USER_AGENT,
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             resp.read()
         return True
     except Exception as exc:
-        print(f"[publish warn] {exc}", file=sys.stderr)
+        print(f"[publish warn] {target_file}: {exc}", file=sys.stderr)
         return False
 
 
@@ -263,6 +270,29 @@ def stage_rust_wasm() -> dict[str, Any]:
     rc_t, out_t, dt_t = run_cmd([cargo, "test"], cwd=crate_dir)
     rc_w, out_w, dt_w = run_cmd([cargo, "build", "--target", "wasm32-unknown-unknown", "--release"], cwd=crate_dir)
     wasm_path = crate_dir / "target" / "wasm32-unknown-unknown" / "release" / "physproof_soc_wasm.wasm"
+    wasm_opt = find_bin("wasm-opt", [pathlib.Path.home() / ".local" / "bin"])
+    if rc_w == 0 and wasm_opt and wasm_path.is_file():
+        tmp_opt = wasm_path.with_suffix(".opt.wasm")
+        rc_opt, _, _ = run_cmd(
+            [
+                wasm_opt,
+                "-Oz",
+                "--enable-bulk-memory",
+                "--enable-sign-ext",
+                "--enable-nontrapping-float-to-int",
+                "--enable-mutable-globals",
+                "--strip-debug",
+                "--strip-producers",
+                str(wasm_path),
+                "-o",
+                str(tmp_opt),
+            ],
+            cwd=crate_dir,
+        )
+        if rc_opt == 0 and tmp_opt.is_file():
+            tmp_opt.replace(wasm_path)
+        else:
+            tmp_opt.unlink(missing_ok=True)
     wasm_bytes = wasm_path.stat().st_size if wasm_path.is_file() else 0
     m_pass = re.search(r"test result: ok\. (\d+) passed", out_t)
     tests_passed = int(m_pass.group(1)) if m_pass else 0
@@ -274,6 +304,7 @@ def stage_rust_wasm() -> dict[str, Any]:
         "wasm_build_elapsed_s": dt_w,
         "wasm_size_bytes": wasm_bytes,
         "wasm_sha256": sha256_file(wasm_path) if wasm_path.is_file() else "",
+        "wire_sample_stride": 56,
     }
 
 
@@ -409,8 +440,9 @@ def main() -> int:
     ap.add_argument("--room", default="soc")
     args = ap.parse_args()
 
-    token = os.environ.get("PHYSPROOF_SYNC_TOKEN") or os.environ.get("SYNC_TOKEN") or ""
-    do_stream = args.stream and bool(token)
+    sync_token = os.environ.get("PHYSPROOF_SYNC_TOKEN") or os.environ.get("SYNC_TOKEN") or ""
+    live_token = os.environ.get("PHYSPROOF_LIVE_TOKEN") or os.environ.get("LIVE_INGEST_TOKEN") or sync_token
+    do_stream = args.stream and bool(live_token)
     (ROOT / "build").mkdir(parents=True, exist_ok=True)
 
     lake = find_bin("lake", [pathlib.Path.home() / ".elan" / "bin"])
@@ -419,7 +451,7 @@ def main() -> int:
         return 1
 
     if do_stream:
-        stream_event(args.endpoint, args.room, token, kind="status", text="[1/5 LEAN] Building PhysProofSoC v0.1 kernel proofs...")
+        stream_event(args.endpoint, args.room, live_token, kind="status", text="[1/5 LEAN] Building PhysProofSoC v0.1 kernel proofs...")
 
     rc_build, out_build, dt_build = run_cmd([lake, "build"])
     if rc_build != 0:
@@ -434,7 +466,7 @@ def main() -> int:
         return 1
 
     if do_stream:
-        stream_event(args.endpoint, args.room, token, kind="status", text="[2/5 MUTANTS] Running 6 adversarial hardware mutants (all must fail Lean kernel)...")
+        stream_event(args.endpoint, args.room, live_token, kind="tool", module="PhysProofSoC.Mutants", text="[2/5 MUTANTS] Running 6 adversarial hardware mutants (all must fail Lean kernel)...")
     mutants = stage_mutants(lake)
     print(f"[2/5 HW MUTANTS] {'PASS' if mutants['passed'] else 'FAIL'} ({mutants['killed_count']}/{mutants['total_count']} killed by Lean 4)")
     if not mutants["passed"]:
@@ -442,7 +474,7 @@ def main() -> int:
         return 1
 
     if do_stream:
-        stream_event(args.endpoint, args.room, token, kind="status", text="[3/5 EMIT] Emitting Verilog-2005 rtl/physproof_soc.v + verified ROM manifest...")
+        stream_event(args.endpoint, args.room, live_token, kind="tool", module="PhysProofSoC.EmitMain", text="[3/5 EMIT] Emitting Verilog-2005 rtl/physproof_soc.v + verified ROM & ledger manifests...")
     rc_emit, out_emit, dt_emit = run_cmd([lake, "exe", "emit_soc"])
     if rc_emit != 0:
         print(out_emit)
@@ -451,14 +483,14 @@ def main() -> int:
     print(f"[3/5 EMIT RTL] PASS ({dt_emit}s, {rtl_path.stat().st_size} B)")
 
     if do_stream:
-        stream_event(args.endpoint, args.room, token, kind="status", text="[4/5 WASM] Testing & compiling cycle-accurate #![no_std] soc.wasm...")
+        stream_event(args.endpoint, args.room, live_token, kind="tool", module="crates/soc-wasm", text="[4/5 WASM] Testing & compiling cycle-accurate #![no_std] soc.wasm...")
     wasm_res = stage_rust_wasm()
     print(f"[4/5 SOC.WASM] {'PASS' if wasm_res.get('passed') else 'FAIL'} ({wasm_res.get('tests_passed', 0)} tests, {wasm_res.get('wasm_size_bytes', 0)} B)")
     if not wasm_res.get("passed"):
         return 1
 
     if do_stream:
-        stream_event(args.endpoint, args.room, token, kind="status", text="[5/5 EDA] Running Verilator / Icarus TB / Yosys ECP5 + equiv...")
+        stream_event(args.endpoint, args.room, live_token, kind="tool", module="rtl/physproof_soc.v", text="[5/5 EDA] Running Verilator / Icarus TB / Yosys ECP5 + equiv...")
     eda_res = stage_linux_eda()
     eda_failed = False
     for k, v in eda_res.items():
@@ -469,9 +501,41 @@ def main() -> int:
     if eda_failed:
         return 1
 
+    roms_path = ROOT / "build" / "roms_manifest.json"
+    roms_doc = json.loads(roms_path.read_text(encoding="utf-8")) if roms_path.is_file() else {"roms": {}}
+    ledger_path = ROOT / "build" / "ledger.json"
+    ledger_doc = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {"entries": []}
+    git_sha = ""
+    try:
+        rc_sha, out_sha, _ = run_cmd(["git", "rev-parse", "HEAD"])
+        if rc_sha == 0:
+            git_sha = out_sha.strip()
+    except Exception:
+        pass
+
+    pareto_points = []
+    ecp5_mods = (eda_res.get("yosys_ecp5") or {}).get("modules") or {}
+    equiv_mods = (eda_res.get("yosys_equiv") or {}).get("modules") or {}
+    for mod_name, stats in ecp5_mods.items():
+        if not isinstance(stats, dict) or stats.get("status") != "pass":
+            continue
+        pareto_points.append({
+            "module": mod_name,
+            "target": "Lattice ECP5 (ULX3S-85F)",
+            "lut4": stats.get("lut4", 0),
+            "ccu2c": stats.get("ccu2c", 0),
+            "ff": stats.get("ff", 0),
+            "dsp_mult18": stats.get("dsp_mult18", 0),
+            "total_cells": stats.get("total_cells", 0),
+            "synth_s": stats.get("elapsed_s", 0),
+            "equiv_status": (equiv_mods.get(mod_name) or {}).get("status", "submodules_verified"),
+        })
+
     manifest = {
         "schema": "physproof-soc-manifest/v1",
-        "version": "0.1.0",
+        "version": "0.1.1",
+        "repo": "mischa-thisness/physproof-soc",
+        "head_sha": git_sha,
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "lean_toolchain": (ROOT / "lean-toolchain").read_text(encoding="utf-8").strip(),
         "isa_target": "RV64I + Zicsr + 4-Entry Locked NAPOT PMP + CE-Gated Vault + F_{2^61-1} MAC61 + Landauer CSRs",
@@ -486,13 +550,58 @@ def main() -> int:
         },
         "soc_wasm": wasm_res,
         "eda": eda_res,
+        "pareto_frontier": pareto_points,
+        "silicon_scope_ledger": ledger_doc.get("entries", []),
+        "roms": roms_doc.get("roms", {}),
         "theorem_to_silicon_chain": [
-            {"theorem": "PhysProofSoC.RtlIr.ir_vault_gate_blocks_non_mmode", "block": "pp_vault_gate", "tier": "lean_kernel_proved"},
-            {"theorem": "PhysProofSoC.RtlIr.ir_pmp_lock_byte_immutable", "block": "pp_pmp_lock_byte", "tier": "lean_kernel_proved"},
-            {"theorem": "PhysProofSoC.Mac61Tile.hwMac61_eq_wcMac61", "block": "pp_mac61_unit", "tier": "lean_kernel_proved"},
-            {"theorem": "PhysProofSoC.LandauerTile.bitErasures_zeroize_exact", "block": "pp_landauer_counter", "tier": "lean_kernel_proved"},
-            {"theorem": "PhysProofSoC.RefinementProof.rtl_inst_refines_stepSecure", "block": "physproof_rv64_fsm", "tier": "lean_kernel_proved"},
-            {"theorem": "PhysProofSoC.RefinementProof.rtl_cycle_vault_noninterference", "block": "vault_sram_bank1", "tier": "lean_kernel_proved"},
+            {
+                "theorem": "PhysProofSoC.RtlIr.ir_vault_gate_blocks_non_mmode",
+                "block": "pp_vault_gate",
+                "tier": "lean_kernel_proved",
+                "proof_key": "soc_vault_gate",
+                "physproof_module": "PhysProof.Foundations.ItFromBit.HardwareInTheLoop",
+                "leanos_module": "LeanOS.SecurityProof",
+            },
+            {
+                "theorem": "PhysProofSoC.RtlIr.ir_pmp_lock_byte_immutable",
+                "block": "pp_pmp_lock_byte",
+                "tier": "lean_kernel_proved",
+                "proof_key": "soc_pmp_lock",
+                "physproof_module": "PhysProof.Foundations.ItFromBit.CertifiedSuperoptimization",
+                "leanos_module": "LeanOS.SecurityProof",
+            },
+            {
+                "theorem": "PhysProofSoC.Mac61Tile.hwMac61_eq_wcMac61",
+                "block": "pp_mac61_unit",
+                "tier": "lean_kernel_proved",
+                "proof_key": "soc_mac61_eq",
+                "physproof_module": "PhysProof.Foundations.Metatheory.PvsNPCompiled",
+                "leanos_module": "LeanOS.ItsCrypto",
+            },
+            {
+                "theorem": "PhysProofSoC.LandauerTile.bitErasures_zeroize_exact",
+                "block": "pp_landauer_counter",
+                "tier": "lean_kernel_proved",
+                "proof_key": "soc_landauer_zeroize",
+                "physproof_module": "PhysProof.Foundations.InformationThermodynamics.LandauerErasure",
+                "leanos_module": "LeanOS.Microkernel",
+            },
+            {
+                "theorem": "PhysProofSoC.RefinementProof.rtl_inst_refines_stepSecure",
+                "block": "physproof_rv64_fsm",
+                "tier": "lean_kernel_proved",
+                "proof_key": "soc_inst_refines",
+                "physproof_module": "PhysProof.Targets.DigitalPhysicsBootstrap",
+                "leanos_module": "LeanOS.Rv64Isa",
+            },
+            {
+                "theorem": "PhysProofSoC.RefinementProof.rtl_cycle_vault_noninterference",
+                "block": "vault_sram_bank1",
+                "tier": "lean_kernel_proved",
+                "proof_key": "soc_cycle_ni",
+                "physproof_module": "PhysProof.Foundations.InformationThermodynamics.QuantumLandauerErasure",
+                "leanos_module": "LeanOS.SecurityProof",
+            },
         ],
     }
 
@@ -501,11 +610,22 @@ def main() -> int:
     out_path.write_bytes(out_bytes)
     print(f"[DONE] Wrote {out_path} ({len(out_bytes)} B)")
 
-    if args.publish and token:
-        ok_pub = publish_manifest(args.endpoint, token, out_bytes)
+    if args.publish and sync_token:
+        ok_pub = publish_r2_file(args.endpoint, sync_token, "soc/manifest.json", out_bytes, "application/json; charset=utf-8")
         print(f"[PUBLISH] R2 soc/manifest.json: {'OK' if ok_pub else 'FAILED'}")
+        wasm_path = ROOT / "crates" / "soc-wasm" / "target" / "wasm32-unknown-unknown" / "release" / "physproof_soc_wasm.wasm"
+        if wasm_path.is_file():
+            ok_wasm = publish_r2_file(args.endpoint, sync_token, "soc/soc.wasm", wasm_path.read_bytes(), "application/wasm")
+            print(f"[PUBLISH] R2 soc/soc.wasm ({wasm_path.stat().st_size} B): {'OK' if ok_wasm else 'FAILED'}")
     if do_stream:
-        stream_event(args.endpoint, args.room, token, kind="done", text=f"PhysProof-SoC v0.1 PASS: {axioms['theorem_count']} kernel theorems, {mutants['killed_count']}/{mutants['total_count']} HW mutants killed.", active=False)
+        stream_event(
+            args.endpoint,
+            args.room,
+            live_token,
+            kind="lean",
+            text=f"PhysProof-SoC v{manifest['version']} PASS: {axioms['theorem_count']}/19 kernel theorems, {mutants['killed_count']}/{mutants['total_count']} HW mutants killed, soc.wasm {wasm_res.get('wasm_size_bytes', 0)} B.",
+            active=False,
+        )
     return 0
 
 

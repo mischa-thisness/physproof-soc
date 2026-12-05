@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-05
+### Changed
+- **Zero-`.bss` `soc.wasm` Twin (`139,046 B` -> `12,549 B`, `11.1×` smaller):** Switched `GLOBAL_SOC` static initialization in `crates/soc-wasm/src/lib.rs` to zero-initialized `.bss` with lazy reset on first call, enabled Binaryen `wasm-opt -Oz` in `scripts/soc_loop.py`, pinned compile-time `size_of::<WireSample>() == 56`, and added read-only hardware inspection ABI exports (`soc_wire_sample_stride`, `soc_wire_ring_total`, `soc_pmpcfg0`, `soc_pmpaddr`, `soc_mtval`, `soc_mepc`, `soc_priv_mode`, `soc_phase`, `soc_reg`, `soc_mem_read_u64`, `soc_mac61_state`).
+- **Enriched `soc.json` Manifest & Live Observatory CI Sync (`PhysProofSoC/EmitMain.lean`, `scripts/soc_loop.py`, `.github/workflows/ci.yml`):** Emitted `build/ledger.json` directly from compile-time `SiliconScopeLedger.v01Ledger`, embedded verified ROMs, real Yosys ECP5 Pareto points, and `nanoda_lib` RTL proof closure keys into `build/soc.json`, separated `PHYSPROOF_LIVE_TOKEN` (live WS stream) from `PHYSPROOF_SYNC_TOKEN` (R2 `PUT /`), and wired GitHub Actions `main` pushes to publish both `soc/manifest.json` and `soc/soc.wasm` to `https://physproof.thisness.us/` R2 while streaming live to `room=soc`.
+
 ## [0.1.0] - 2026-12-05
 ### Added
 - **Zero-Mathlib Lean 4 RTL IR & Emitters (`PhysProofSoC/RtlIr.lean`, `PhysProofSoC/EmitMain.lean`)**: Typed synchronous `BitVec` hardware IR with formal bit-vector evaluator (`evalExpr`) and deterministic Verilog-2005 (`rtl/physproof_soc.v`) + `#![no_std]` Rust (`crates/soc-wasm`) emitters.

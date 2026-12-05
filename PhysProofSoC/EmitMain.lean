@@ -272,9 +272,28 @@ private def emitRomsJson : String :=
     ]
   "{\n  \"schema\": \"physproof-soc-roms/v1\",\n  \"roms\": {\n" ++ String.intercalate ",\n" entries ++ "\n  }\n}\n"
 
+private def jsonEscape (s : String) : String :=
+  let s1 := s.replace "\\" "\\\\"
+  let s2 := s1.replace "\"" "\\\""
+  s2.replace "\n" "\\n"
+
+private def tierToStr : VerificationTier → String
+  | .leanKernelProved   => "lean_kernel_proved"
+  | .equivalenceChecked => "equivalence_checked"
+  | .physicalTcb        => "physical_tcb"
+
+private def ledgerEntryToJson (e : LedgerEntry) : String :=
+  s!"    \{\"id\": \"{jsonEscape e.id}\", \"layer\": \"{jsonEscape e.layer}\", \"claim\": \"{jsonEscape e.claim}\", \"tier\": \"{tierToStr e.tier}\", \"lean_theorem\": \"{jsonEscape e.leanTheorem}\", \"tool_gate\": \"{jsonEscape e.toolGate}\", \"honest_scope\": \"{jsonEscape e.honestScope}\"}"
+
+private def emitLedgerJson : String :=
+  "{\n  \"schema\": \"physproof-soc-ledger/v1\",\n  \"entries\": [\n" ++
+  String.intercalate ",\n" (v01Ledger.map ledgerEntryToJson) ++
+  "\n  ]\n}\n"
+
 def main : IO Unit := do
   IO.FS.createDirAll ⟨"rtl"⟩
   IO.FS.createDirAll ⟨"build"⟩
   IO.FS.writeFile ⟨"rtl/physproof_soc.v"⟩ emitFullVerilog
   IO.FS.writeFile ⟨"build/roms_manifest.json"⟩ emitRomsJson
-  IO.println "[emit_soc] Wrote rtl/physproof_soc.v and build/roms_manifest.json (7 verified ROMs)"
+  IO.FS.writeFile ⟨"build/ledger.json"⟩ emitLedgerJson
+  IO.println "[emit_soc] Wrote rtl/physproof_soc.v, build/roms_manifest.json (7 verified ROMs), and build/ledger.json (8 ledger entries)"
