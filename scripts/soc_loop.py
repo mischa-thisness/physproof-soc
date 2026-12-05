@@ -326,27 +326,38 @@ def stage_linux_eda() -> dict[str, Any]:
 
     yosys = find_bin("yosys")
     if yosys:
-        # 1. Real Lattice ECP5 synthesis metrics for key modules
+        # 1. Real Lattice ECP5 synthesis metrics for key modules via `stat -json`
         ecp5_stats: dict[str, Any] = {}
         ecp5_ok = True
-        for mod in ("pp_vault_gate", "pp_pmp_lock_byte", "pp_landauer_counter", "pp_pmp_firewall", "pp_mac61_unit", "tt_um_physproof_guard"):
-            ys = f"read_verilog {rtl.as_posix()}; synth_ecp5 -top {mod}; stat"
+        for mod in ("pp_vault_gate", "pp_pmp_lock_byte", "pp_popcount8", "pp_landauer_counter", "pp_pmp_firewall", "pp_mac61_unit", "tt_um_physproof_guard"):
+            stat_json = ROOT / "build" / f"yosys_ecp5_{mod}.json"
+            stat_json.unlink(missing_ok=True)
+            ys = f"read_verilog {rtl.as_posix()}; synth_ecp5 -top {mod}; tee -q -o {stat_json.as_posix()} stat -json"
             rc, out, dt = run_cmd([yosys, "-q", "-p", ys])
-            if rc != 0:
+            if rc != 0 or not stat_json.is_file():
                 ecp5_ok = False
-                ecp5_stats[mod] = {"status": "fail", "elapsed_s": dt}
+                ecp5_stats[mod] = {"status": "fail", "elapsed_s": dt, "diagnostic": scrub(out.strip())[:240]}
                 continue
-            lut4 = sum(int(m.group(1)) for m in re.finditer(r"\bLUT4\s+(\d+)", out))
-            ffs = sum(int(m.group(1)) for m in re.finditer(r"\bTRELLIS_FF\s+(\d+)", out))
-            mults = sum(int(m.group(1)) for m in re.finditer(r"\bMULT18X18D\s+(\d+)", out))
-            m_cells = re.search(r"Number of cells:\s+(\d+)", out)
+            try:
+                parsed = json.loads(stat_json.read_text(encoding="utf-8"))
+                design = parsed.get("design", {})
+                by_type: dict[str, int] = design.get("num_cells_by_type", {})
+                total_cells = int(design.get("num_cells", sum(by_type.values())))
+            finally:
+                stat_json.unlink(missing_ok=True)
+            lut4 = int(by_type.get("LUT4", 0))
+            ccu2c = int(by_type.get("CCU2C", 0))
+            ffs = sum(int(v) for k, v in by_type.items() if "FF" in k)
+            mults = sum(int(v) for k, v in by_type.items() if "MULT18X18" in k)
             ecp5_stats[mod] = {
                 "status": "pass",
                 "elapsed_s": dt,
                 "lut4": lut4,
+                "ccu2c": ccu2c,
                 "ff": ffs,
                 "dsp_mult18": mults,
-                "total_cells": int(m_cells.group(1)) if m_cells else 0,
+                "total_cells": total_cells,
+                "cells_by_type": by_type,
             }
         eda["yosys_ecp5"] = {"status": "pass" if ecp5_ok else "fail", "modules": ecp5_stats}
 
