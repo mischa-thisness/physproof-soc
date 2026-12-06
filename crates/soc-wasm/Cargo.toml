@@ -1,9 +1,9 @@
 [package]
 name = "physproof-soc-wasm"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
-description = "Cycle-accurate #![no_std] Rust/Wasm RTL twin for PhysProof-SoC v0.1 (RV64I + Zicsr + Locked PMP + CE-gated Vault + F_{2^61-1} MAC61 + Landauer Telemetry)"
+description = "Cycle-accurate #![no_std] Rust/Wasm RTL twin for PhysProof-SoC v0.2 (RV64IMW + Zicsr + S-Mode/Sv39 + 8-Entry Locked PMP + Verified custom-0 pp.mac61/pp.zeroize + CE-gated Vault + Landauer Telemetry)"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

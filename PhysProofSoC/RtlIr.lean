@@ -290,6 +290,53 @@ def mac61DatapathModule : RtlModule :=
       ]
   }
 
+/-- Hardware `custom-0` (`0x0B`) Instruction Decoder & Privilege Guard (`pp_custom0_dec`).
+    Decodes verified custom opcodes directly in silicon:
+    - `pp.mac61 rd, rs1, rs2, rs3` (R4-type: `opcode = 7'h0B`, `funct3 = 3'd0`, `fmt = insn[26:25] = 2'd0`):
+      constant-time $\mathbb{F}_{2^{61}-1}$ Wegman–Carter MAC allowed in all privilege modes (pure GPR op).
+    - `pp.zeroize rd, rs1` (R-type: `opcode = 7'h0B`, `funct3 = 3'd1`, `funct7 = 7'd0`, `rs2 = 5'd0`):
+      1-cycle Secret Vault SRAM zeroizer gated strictly on `priv_mode == 2'b11` (M-mode);
+      any U/S-mode execution forces `zeroize_en = 0` and asserts `illegal_custom0 = 1` (`mcause = 2`). -/
+def custom0DecoderModule : RtlModule :=
+  { name := "pp_custom0_dec"
+  , comments :=
+      [ "PhysProof-SoC v0.2 — Verified RISC-V custom-0 (0x0B) Hardware Decoder & Privilege Guard"
+      , "Generated directly from Lean 4 verified IR (PhysProofSoC.RtlIr.custom0DecoderModule)."
+      , "Kernel theorem: priv_mode != 2'b11 -> zeroize_en == 0 (pp.zeroize traps mcause=2)."
+      ]
+  , ports :=
+      [ (.input,  { name := "insn",            width := 32 })
+      , (.input,  { name := "priv_mode",       width := 2 })
+      , (.output, { name := "is_custom0",      width := 1 })
+      , (.output, { name := "is_pp_mac61",     width := 1 })
+      , (.output, { name := "is_pp_zeroize",   width := 1 })
+      , (.output, { name := "mac61_en",        width := 1 })
+      , (.output, { name := "zeroize_en",      width := 1 })
+      , (.output, { name := "illegal_custom0", width := 1 })
+      ]
+  , wires :=
+      [ { target := "opcode",          width := 7, rhs := .slice (.wire "insn") 6 0 }
+      , { target := "funct3",          width := 3, rhs := .slice (.wire "insn") 14 12 }
+      , { target := "rs2",             width := 5, rhs := .slice (.wire "insn") 24 20 }
+      , { target := "fmt",             width := 2, rhs := .slice (.wire "insn") 26 25 }
+      , { target := "funct7",          width := 7, rhs := .slice (.wire "insn") 31 25 }
+      , { target := "is_custom0",      width := 1, rhs := .eq (.wire "opcode") (.const 7 0x0B) }
+      , { target := "is_pp_mac61",     width := 1
+        , rhs := .bitAnd (.bitAnd (.wire "is_custom0") (.eq (.wire "funct3") (.const 3 0)))
+                         (.eq (.wire "fmt") (.const 2 0)) }
+      , { target := "is_pp_zeroize",   width := 1
+        , rhs := .bitAnd (.bitAnd (.bitAnd (.wire "is_custom0") (.eq (.wire "funct3") (.const 3 1)))
+                                  (.eq (.wire "funct7") (.const 7 0)))
+                         (.eq (.wire "rs2") (.const 5 0)) }
+      , { target := "is_mmode",        width := 1, rhs := .eq (.wire "priv_mode") (.const 2 3) }
+      , { target := "mac61_en",        width := 1, rhs := .wire "is_pp_mac61" }
+      , { target := "zeroize_en",      width := 1, rhs := .bitAnd (.wire "is_pp_zeroize") (.wire "is_mmode") }
+      , { target := "illegal_custom0", width := 1
+        , rhs := .bitAnd (.bitAnd (.wire "is_custom0") (.bitNot 1 (.wire "mac61_en")))
+                         (.bitNot 1 (.wire "zeroize_en")) }
+      ]
+  }
+
 /-! ### Pure Kernel Proofs Directly Over the Emitted RTL IR Semantics -/
 
 /-- **IR Wire-Level Physical Isolation Theorem (`ir_vault_gate_blocks_non_mmode`)**:
@@ -320,5 +367,53 @@ theorem ir_pmp_lock_byte_immutable (env : String → BitVec 128)
   have hMask8 : widthMask 8 = 0xFF#128 := by decide
   have hMask1 : widthMask 1 = 1#128 := by decide
   simp [pmpLockByteModule, evalWires, evalExpr, hMask8, hMask1, hBne, hWidth]
+
+/-- **IR Custom-0 Zeroize Privilege Gate Theorem (`ir_custom0_zeroize_traps_non_mmode`)**:
+    In the exact `custom0DecoderModule` AST emitted to Verilog-2005 (`pp_custom0_dec`),
+    whenever `priv_mode != 3` (U-mode or S-mode), `zeroize_en` is identically `0#128` for ANY
+    instruction word, AND if the instruction encodes `pp.zeroize`, `illegal_custom0 = 1#128`. -/
+theorem ir_custom0_zeroize_traps_non_mmode (env : String → BitVec 128)
+    (hNonM : env "priv_mode" ≠ 3#128) :
+    let out := evalWires env custom0DecoderModule.wires
+    out "zeroize_en" = 0#128 ∧
+    (out "is_pp_zeroize" = 1#128 → out "illegal_custom0" = 1#128) := by
+  have hNeq : (env "priv_mode" == 3#128) = false := beq_false_of_ne hNonM
+  have hMask1 : widthMask 1 = 1#128 := by decide
+  have hMask2 : widthMask 2 = 3#128 := by decide
+  have hMask3 : widthMask 3 = 7#128 := by decide
+  have hMask5 : widthMask 5 = 31#128 := by decide
+  have hMask7 : widthMask 7 = 127#128 := by decide
+  have hZeroEn : (evalWires env custom0DecoderModule.wires) "zeroize_en" = 0#128 := by
+    simp [custom0DecoderModule, evalWires, evalExpr, hMask1, hMask2, hNeq]
+  refine ⟨hZeroEn, ?_⟩
+  intro hIsZ
+  simp [custom0DecoderModule, evalWires, evalExpr, hMask1, hMask2, hMask3, hMask5, hMask7, hNeq,
+        BitVec.and_assoc, BitVec.and_self] at hIsZ ⊢
+  by_cases hOp : env "insn" &&& 127#128 = 11#128
+  · by_cases hF3 : env "insn" >>> 12 &&& 7#128 = 1#128
+    · simp [hOp, hF3]
+    · simp [hOp, hF3] at hIsZ
+  · simp [hOp] at hIsZ
+
+/-- **IR Custom-0 MAC61 Decode Soundness (`ir_custom0_mac61_decodes_clean`)**:
+    In the exact `custom0DecoderModule` AST emitted to Verilog-2005 (`pp_custom0_dec`),
+    any R4-type `pp.mac61` encoding (`opcode = 0x0B`, `funct3 = 0`, `fmt = 0`) asserts
+    `mac61_en = 1#128`, keeps `zeroize_en = 0#128`, and asserts `illegal_custom0 = 0#128`. -/
+theorem ir_custom0_mac61_decodes_clean (env : String → BitVec 128)
+    (hOp : (env "insn" &&& 0x7F#128) = 0x0B#128)
+    (hF3 : ((env "insn" >>> 12) &&& 0x7#128) = 0#128)
+    (hFmt : ((env "insn" >>> 25) &&& 0x3#128) = 0#128) :
+    let out := evalWires env custom0DecoderModule.wires
+    out "mac61_en" = 1#128 ∧ out "zeroize_en" = 0#128 ∧ out "illegal_custom0" = 0#128 := by
+  have hMask1 : widthMask 1 = 1#128 := by decide
+  have hMask2 : widthMask 2 = 3#128 := by decide
+  have hMask3 : widthMask 3 = 7#128 := by decide
+  have hMask5 : widthMask 5 = 31#128 := by decide
+  have hMask7 : widthMask 7 = 127#128 := by decide
+  have hOp' : (env "insn" &&& 127#128) = 11#128 := hOp
+  have hF3' : (env "insn" >>> 12 &&& 7#128) = 0#128 := hF3
+  have hFmt' : (env "insn" >>> 25 &&& 3#128) = 0#128 := hFmt
+  simp [custom0DecoderModule, evalWires, evalExpr, hMask1, hMask2, hMask3, hMask5, hMask7,
+        hOp', hF3', hFmt']
 
 end PhysProofSoC.RtlIr

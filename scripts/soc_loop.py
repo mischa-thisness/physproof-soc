@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Autonomous PhysProof-SoC v0.1 Verification, Mutant-Rejection, EDA & Live-Stream Gatekeeper.
+"""Autonomous PhysProof-SoC v0.2 Verification, Mutant-Rejection, EDA & Live-Stream Gatekeeper.
 
 Executes the deterministic hardware verification conveyor:
   1. Lean 4 kernel build (`lake build`) + strict `#print axioms` audit (0 sorryAx, 0 ofReduceBool)
-  2. Mandatory adversarial hardware mutant suite (6/6 mutants MUST fail Lean compilation)
+  2. Mandatory adversarial hardware mutant suite (9/9 mutants MUST fail Lean compilation)
   3. Deterministic Verilog-2005 & ROM emission (`lake exe emit_soc`)
   4. Cycle-accurate `#![no_std]` Rust/Wasm twin verification (`cargo test` + `wasm32`)
   5. Linux EDA (when available on Colab / GitHub Actions): Verilator lint, Icarus Verilog TB,
-     Yosys Lattice ECP5 synthesis + real LUT/FF/DSP counts, and `yosys equiv` gate-level check
+     Yosys Lattice ECP5 synthesis + real LUT/FF/DSP counts, and compositional `yosys equiv` (8/8)
   6. Emits `build/soc.json` (zero fake data) and optionally streams live to `physproof.thisness.us`
 """
 from __future__ import annotations
@@ -29,30 +29,42 @@ from typing import Any
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DEFAULT_ENDPOINT = "https://physproof.thisness.us/"
-USER_AGENT = "physproof-soc-loop/0.1"
+USER_AGENT = "physproof-soc-loop/0.2"
 
 ALLOWED_AXIOMS = {"propext", "Classical.choice", "Quot.sound"}
 
 HEADLINE_THEOREMS = [
     ("PhysProofSoC.RtlIr", "PhysProofSoC.RtlIr.ir_vault_gate_blocks_non_mmode"),
     ("PhysProofSoC.RtlIr", "PhysProofSoC.RtlIr.ir_pmp_lock_byte_immutable"),
+    ("PhysProofSoC.RtlIr", "PhysProofSoC.RtlIr.ir_custom0_zeroize_traps_non_mmode"),
+    ("PhysProofSoC.RtlIr", "PhysProofSoC.RtlIr.ir_custom0_mac61_decodes_clean"),
     ("PhysProofSoC.Mac61Tile", "PhysProofSoC.Mac61Tile.hwMersenne61Fold_toNat_eq_mod"),
     ("PhysProofSoC.Mac61Tile", "PhysProofSoC.Mac61Tile.hwMac61_eq_wcMac61"),
     ("PhysProofSoC.Mac61Tile", "PhysProofSoC.Mac61Tile.hwMac61_universal_unique_key"),
     ("PhysProofSoC.LandauerTile", "PhysProofSoC.LandauerTile.bitErasures_le_bitToggles"),
     ("PhysProofSoC.LandauerTile", "PhysProofSoC.LandauerTile.bitErasures_zeroize_exact"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_vault_ce_low_in_non_mmode"),
     ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_vault_ce_low_in_umode"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_inst_refines_stepStage3"),
     ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_inst_refines_stepSecure"),
-    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_umode_inst_refines_stepSecure"),
-    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_n_umode_insts_refines_runUmode"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_umode_inst_refines_stepStage3"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_n_umode_insts_refines_runStage3"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_sv39_separates_page_fault_from_vault_pmp_fault"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.writePmpCfg0Locked_preserves_locked8"),
     ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_pmp_lock_wire_immutable"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_custom0_mac61_eq_wcMac61"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_custom0_zeroize_mmode_exact"),
+    ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_custom0_zeroize_traps_non_mmode"),
     ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_vault_zeroize_clears_slot"),
     ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_mac61_mmio_refines_itscrypto"),
     ("PhysProofSoC.RefinementProof", "PhysProofSoC.RefinementProof.rtl_cycle_vault_noninterference"),
     ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_phase1_superopt_boots_ok"),
     ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_stage1_superopt_boots_pmp_ok"),
     ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_stage2_superopt_boots_sys_ok"),
+    ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_stage3_baseline_boots_ok"),
+    ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_stage3_superopt_boots_ok"),
     ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_soc_tile_selftest_passes"),
+    ("PhysProofSoC.BootVerification", "PhysProofSoC.BootVerification.rtl_custom0_rom_passes"),
 ]
 
 _SCRUB_PATTERNS = (
@@ -320,7 +332,7 @@ def stage_linux_eda() -> dict[str, Any]:
 
     verilator = find_bin("verilator")
     if verilator:
-        v_tops = ("tt_um_physproof_guard", "pp_pmp_firewall", "pp_landauer_counter")
+        v_tops = ("tt_um_physproof_guard", "pp_pmp_firewall", "pp_pmp_firewall8", "pp_custom0_dec", "pp_landauer_counter")
         v_ok = True
         v_dt = 0.0
         v_msgs: list[str] = []
@@ -360,7 +372,7 @@ def stage_linux_eda() -> dict[str, Any]:
         # 1. Real Lattice ECP5 synthesis metrics for key modules via `stat -json`
         ecp5_stats: dict[str, Any] = {}
         ecp5_ok = True
-        for mod in ("pp_vault_gate", "pp_pmp_lock_byte", "pp_popcount8", "pp_landauer_counter", "pp_pmp_firewall", "pp_mac61_unit", "tt_um_physproof_guard"):
+        for mod in ("pp_vault_gate", "pp_pmp_lock_byte", "pp_custom0_dec", "pp_popcount8", "pp_landauer_counter", "pp_pmp_firewall", "pp_pmp_firewall8", "pp_mac61_unit", "tt_um_physproof_guard"):
             stat_json = ROOT / "build" / f"yosys_ecp5_{mod}.json"
             stat_json.unlink(missing_ok=True)
             ys = f"read_verilog {rtl.as_posix()}; synth_ecp5 -top {mod}; tee -q -o {stat_json.as_posix()} stat -json"
@@ -398,10 +410,12 @@ def stage_linux_eda() -> dict[str, Any]:
         equiv_specs: list[tuple[str, list[str]]] = [
             ("pp_vault_gate", []),
             ("pp_pmp_lock_byte", []),
+            ("pp_custom0_dec", []),
             ("pp_popcount8", []),
             ("pp_landauer_counter", ["pp_popcount8"]),
             ("pp_pmp_entry", []),
             ("pp_pmp_firewall", ["pp_pmp_entry"]),
+            ("pp_pmp_firewall8", ["pp_pmp_entry"]),
         ]
         equiv_results: dict[str, Any] = {}
         equiv_ok = True
@@ -432,7 +446,7 @@ def stage_linux_eda() -> dict[str, Any]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="PhysProof-SoC v0.1 Autonomous Verification Gatekeeper")
+    ap = argparse.ArgumentParser(description="PhysProof-SoC v0.2 Autonomous Verification Gatekeeper")
     ap.add_argument("--out", default=str(ROOT / "build" / "soc.json"))
     ap.add_argument("--stream", action="store_true", help="Stream live events to physproof.thisness.us/?ch=live&room=soc")
     ap.add_argument("--publish", action="store_true", help="Publish build/soc.json to R2 (soc/manifest.json)")
@@ -451,7 +465,7 @@ def main() -> int:
         return 1
 
     if do_stream:
-        stream_event(args.endpoint, args.room, live_token, kind="status", text="[1/5 LEAN] Building PhysProofSoC v0.1 kernel proofs...")
+        stream_event(args.endpoint, args.room, live_token, kind="status", text="[1/5 LEAN] Building PhysProofSoC v0.2 kernel proofs (Stage-3 RV64IMW + Sv39 + 8-PMP + custom-0)...")
 
     rc_build, out_build, dt_build = run_cmd([lake, "build"])
     if rc_build != 0:
@@ -466,7 +480,8 @@ def main() -> int:
         return 1
 
     if do_stream:
-        stream_event(args.endpoint, args.room, live_token, kind="tool", module="PhysProofSoC.Mutants", text="[2/5 MUTANTS] Running 6 adversarial hardware mutants (all must fail Lean kernel)...")
+        n_mut = len(list((ROOT / "PhysProofSoC" / "Mutants").glob("Mutant*.lean")))
+        stream_event(args.endpoint, args.room, live_token, kind="tool", module="PhysProofSoC.Mutants", text=f"[2/5 MUTANTS] Running {n_mut} adversarial hardware mutants (all must fail Lean kernel)...")
     mutants = stage_mutants(lake)
     print(f"[2/5 HW MUTANTS] {'PASS' if mutants['passed'] else 'FAIL'} ({mutants['killed_count']}/{mutants['total_count']} killed by Lean 4)")
     if not mutants["passed"]:
@@ -504,7 +519,14 @@ def main() -> int:
     roms_path = ROOT / "build" / "roms_manifest.json"
     roms_doc = json.loads(roms_path.read_text(encoding="utf-8")) if roms_path.is_file() else {"roms": {}}
     ledger_path = ROOT / "build" / "ledger.json"
-    ledger_doc = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.is_file() else {"entries": []}
+    if not ledger_path.is_file():
+        print("ERROR: build/ledger.json missing after `lake exe emit_soc`", file=sys.stderr)
+        return 1
+    ledger_doc = json.loads(ledger_path.read_text(encoding="utf-8"))
+    chain_entries = ledger_doc.get("theorem_to_silicon_chain")
+    if not isinstance(chain_entries, list) or len(chain_entries) == 0:
+        print("ERROR: build/ledger.json missing Lean-emitted `theorem_to_silicon_chain`", file=sys.stderr)
+        return 1
     git_sha = ""
     try:
         rc_sha, out_sha, _ = run_cmd(["git", "rev-parse", "HEAD"])
@@ -533,12 +555,12 @@ def main() -> int:
 
     manifest = {
         "schema": "physproof-soc-manifest/v1",
-        "version": "0.1.1",
+        "version": "0.2.0",
         "repo": "mischa-thisness/physproof-soc",
         "head_sha": git_sha,
         "generated_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "lean_toolchain": (ROOT / "lean-toolchain").read_text(encoding="utf-8").strip(),
-        "isa_target": "RV64I + Zicsr + 4-Entry Locked NAPOT PMP + CE-Gated Vault + F_{2^61-1} MAC61 + Landauer CSRs",
+        "isa_target": "RV64IMW + Zicsr + S-Mode/Sv39 + 8-Entry Locked PMP + Verified custom-0 (pp.mac61, pp.zeroize) + CE-Gated Vault + F_{2^61-1} MAC61 + Landauer CSRs",
         "lean_build": {"passed": True, "elapsed_s": dt_build},
         "axiom_audit": axioms,
         "mutant_kill_feed": mutants,
@@ -553,56 +575,7 @@ def main() -> int:
         "pareto_frontier": pareto_points,
         "silicon_scope_ledger": ledger_doc.get("entries", []),
         "roms": roms_doc.get("roms", {}),
-        "theorem_to_silicon_chain": [
-            {
-                "theorem": "PhysProofSoC.RtlIr.ir_vault_gate_blocks_non_mmode",
-                "block": "pp_vault_gate",
-                "tier": "lean_kernel_proved",
-                "proof_key": "soc_vault_gate",
-                "physproof_module": "PhysProof.Foundations.ItFromBit.HardwareInTheLoop",
-                "leanos_module": "LeanOS.SecurityProof",
-            },
-            {
-                "theorem": "PhysProofSoC.RtlIr.ir_pmp_lock_byte_immutable",
-                "block": "pp_pmp_lock_byte",
-                "tier": "lean_kernel_proved",
-                "proof_key": "soc_pmp_lock",
-                "physproof_module": "PhysProof.Foundations.ItFromBit.CertifiedSuperoptimization",
-                "leanos_module": "LeanOS.SecurityProof",
-            },
-            {
-                "theorem": "PhysProofSoC.Mac61Tile.hwMac61_eq_wcMac61",
-                "block": "pp_mac61_unit",
-                "tier": "lean_kernel_proved",
-                "proof_key": "soc_mac61_eq",
-                "physproof_module": "PhysProof.Foundations.Metatheory.PvsNPCompiled",
-                "leanos_module": "LeanOS.ItsCrypto",
-            },
-            {
-                "theorem": "PhysProofSoC.LandauerTile.bitErasures_zeroize_exact",
-                "block": "pp_landauer_counter",
-                "tier": "lean_kernel_proved",
-                "proof_key": "soc_landauer_zeroize",
-                "physproof_module": "PhysProof.Foundations.InformationThermodynamics.LandauerErasure",
-                "leanos_module": "LeanOS.Microkernel",
-            },
-            {
-                "theorem": "PhysProofSoC.RefinementProof.rtl_inst_refines_stepSecure",
-                "block": "physproof_rv64_fsm",
-                "tier": "lean_kernel_proved",
-                "proof_key": "soc_inst_refines",
-                "physproof_module": "PhysProof.Targets.DigitalPhysicsBootstrap",
-                "leanos_module": "LeanOS.Rv64Isa",
-            },
-            {
-                "theorem": "PhysProofSoC.RefinementProof.rtl_cycle_vault_noninterference",
-                "block": "vault_sram_bank1",
-                "tier": "lean_kernel_proved",
-                "proof_key": "soc_cycle_ni",
-                "physproof_module": "PhysProof.Foundations.InformationThermodynamics.QuantumLandauerErasure",
-                "leanos_module": "LeanOS.SecurityProof",
-            },
-        ],
+        "theorem_to_silicon_chain": chain_entries,
     }
 
     out_path = pathlib.Path(args.out)
@@ -623,7 +596,7 @@ def main() -> int:
             args.room,
             live_token,
             kind="lean",
-            text=f"PhysProof-SoC v{manifest['version']} PASS: {axioms['theorem_count']}/19 kernel theorems, {mutants['killed_count']}/{mutants['total_count']} HW mutants killed, soc.wasm {wasm_res.get('wasm_size_bytes', 0)} B.",
+            text=f"PhysProof-SoC v{manifest['version']} PASS: {axioms['theorem_count']}/{len(HEADLINE_THEOREMS)} kernel theorems, {mutants['killed_count']}/{mutants['total_count']} HW mutants killed, soc.wasm {wasm_res.get('wasm_size_bytes', 0)} B.",
             active=False,
         )
     return 0

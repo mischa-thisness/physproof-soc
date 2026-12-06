@@ -1,0 +1,96 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/mathlib-initiative/formalization.yaml/main/schema/formalization.schema.json
+version: v0.4
+project:
+  name: physproof-soc
+  description: Zero-Mathlib Lean 4 Proof-to-Transistor RISC-V SoC (RV64IMW + Zicsr + S-mode/Sv39 3-level MMU + 8-entry hardware-locked NAPOT PMP + physically CE-gated Secret Vault SRAM + verified custom-0 pp.mac61 & M-mode-only pp.zeroize opcodes + Landauer erasure telemetry CSRs) refining lean-os Stage-1/2/3 to Verilog-2005, soc.wasm, Lattice ECP5, and SKY130A silicon.
+  authors: [Mischa]
+  responsible_maintainers: [Mischa]
+  license: MIT
+sources:
+  - title: "The RISC-V Instruction Set Manual, Volume II: Privileged Architecture (v1.12)"
+    authors: [Andrew Waterman, Krste Asanovic, John Hauser]
+    id: https://riscv.org/technical/specifications/
+    type: specification
+    location: "Section 3.7 (8-Entry Physical Memory Protection), Section 4.4 (Sv39 Page-Based 39-Bit Virtual Memory), and RV64IMW/Zicsr synchronous execution semantics"
+    relationship: formalizes
+    author_endorsement: n/a
+  - title: Irreversibility and Heat Generation in the Computing Process
+    authors: [Rolf Landauer]
+    id: doi:10.1147/rd.53.0183
+    type: article
+    location: "IBM Journal of Research and Development 5(3) (1961), pp. 183-191"
+    relationship: adapts
+    note: Architectural 1->0 bit-erasure (merasure CSR 0xBC0) and toggle (mtoggle CSR 0xBC1) counters; physical CMOS dissipation exceeds k_B T ln 2 floor.
+    author_endorsement: n/a
+  - title: New Hash Functions and Their Use in Authentication and Set Equality
+    authors: [Mark N. Wegman, J. Lawrence Carter]
+    id: doi:10.1016/0022-0000(81)90033-7
+    type: article
+    location: "J. Comput. Syst. Sci. 22(3) (1981), pp. 265-279"
+    relationship: formalizes
+    note: Constant-time 2-stage Mersenne-61 hardware datapath and verified custom-0 pp.mac61 instruction over F_{2^61-1} proved bit-exact to LeanOS.ItsCrypto.wcMac61.
+    author_endorsement: not-contacted
+  - title: "PhysProof-SoC v0.2 Stage-3 ISA, Verified custom-0 Opcodes, Typed RTL IR, and Silicon Scope Ledger"
+    authors: [Mischa]
+    id: https://physproof.thisness.us/#soc
+    type: original-proof
+    relationship: formalizes
+    author_endorsement: participated
+related_formalizations:
+  - id: https://github.com/mischa-thisness/lean-os
+    relationship: builds-on
+    note: Lake dependency supplying LeanOS.Stage3Isa.stepStage3, LeanOS.Sv39Mmu, LeanOS.ItsCrypto.wcMac61, and all 8 Stage-1/2/3 verified ROMs.
+  - id: https://github.com/mischa-thisness/PhysProof
+    relationship: other
+    note: Parent mathematical physics corpus; 13 theory modules are traced directly to RTL blocks via PhysProofSoC.SiliconScopeLedger.theoremToSiliconChain.
+classification:
+  arxiv: [cs.AR, cs.LO, cs.CR, quant-ph]
+  msc2020: ["68V20", "68M07", "94A60", "94A17"]
+automation:
+  methods:
+    - method: agent
+      models: [Gemini]
+      framework: Google Antigravity
+      tool_setup: "Zero-Mathlib Lean 4 (v4.36.0), Verilator, Icarus Verilog, Yosys ECP5 + yosys equiv (8/8), LibreLane 3.0.17 SKY130A PnR, and #![no_std] Rust soc.wasm"
+    - method: manual
+      prompting_notes: "Mischa directs non-speculative 4-phase RTL architecture, Stage-3 Sv39 + 8-PMP defense-in-depth, verified custom-0 ISA extensions, SiliconScopeLedger honesty tiers, and adversarial hardware mutant gates."
+  notes: Deterministic gatekeeper (scripts/soc_loop.py) checks Lean build, 31 headline #print axioms gates, 9/9 killed HW mutants, lake exe emit_soc, soc.wasm, and Linux EDA.
+status:
+  scope: 8 core Lean modules (RtlIr, Mac61Tile, LandauerTile, SocCore, RefinementProof, BootVerification, SiliconScopeLedger, EmitMain) plus 9 mandatory failing HW mutants, 10 verified ROMs, 10-entry SiliconScopeLedger (SOC-001..SOC-010), and unified 13-edge Theory<->OS<->Silicon chain.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: [propext, Classical.choice, Quot.sound]
+  main_results:
+    - {declaration: PhysProofSoC.RtlIr.ir_vault_gate_blocks_non_mmode, file: PhysProofSoC/RtlIr.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RtlIr.ir_pmp_lock_byte_immutable, file: PhysProofSoC/RtlIr.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RtlIr.ir_custom0_zeroize_traps_non_mmode, file: PhysProofSoC/RtlIr.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.Mac61Tile.hwMac61_eq_wcMac61, file: PhysProofSoC/Mac61Tile.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.Mac61Tile.hwMac61_universal_unique_key, file: PhysProofSoC/Mac61Tile.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.LandauerTile.bitErasures_zeroize_exact, file: PhysProofSoC/LandauerTile.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RefinementProof.rtl_inst_refines_stepStage3, file: PhysProofSoC/RefinementProof.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RefinementProof.rtl_sv39_separates_page_fault_from_vault_pmp_fault, file: PhysProofSoC/RefinementProof.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RefinementProof.rtl_custom0_mac61_eq_wcMac61, file: PhysProofSoC/RefinementProof.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RefinementProof.rtl_custom0_zeroize_traps_non_mmode, file: PhysProofSoC/RefinementProof.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.RefinementProof.rtl_cycle_vault_noninterference, file: PhysProofSoC/RefinementProof.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.BootVerification.rtl_stage3_superopt_boots_ok, file: PhysProofSoC/BootVerification.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.BootVerification.rtl_custom0_rom_passes, file: PhysProofSoC/BootVerification.lean, sorry_count: 0, axioms: [propext, Classical.choice, Quot.sound]}
+    - {declaration: PhysProofSoC.SiliconScopeLedger.chain_count_exact, file: PhysProofSoC/SiliconScopeLedger.lean, sorry_count: 0, axioms: []}
+fidelity:
+  divergences: "Three-tier SiliconScopeLedger honesty boundary: SOC-001..SOC-006 and SOC-009..SOC-010 are Lean 4 kernel-proved over the digital synchronous RTL model (Stage-3 RV64IMW + Sv39 + 8-PMP + custom-0) and emitted IR AST; SOC-007 (Verilog-2005 vs synthesized ECP5/SKY130 gate netlist across 8 modules including pp_pmp_firewall8 and pp_custom0_dec) is checked outside Lean by Yosys SAT equivalence (yosys equiv); SOC-008 (OpenROAD/LibreLane placement and routing, foundry lithography, analog TRNG entropy, and EM/DPA power side channels) lies explicitly in the Physical TCB outside formal proof."
+review:
+  status: agent-reviewed
+  notes: "CI (.github/workflows/ci.yml) runs scripts/soc_loop.py (lake build, 31-theorem #print axioms gate with 0 sorryAx/0 Lean.ofReduceBool, 9/9 killed HW mutants, lake exe emit_soc, cargo test + soc.wasm, Verilator, Icarus TB, Yosys ECP5 + 8/8 equiv) and LibreLane 3.0.17 SKY130A GDSII DRC/LVS signoff; 11 RTL closures are independently re-checked in nanoda_lib 0.4.33 Wasm."
+alignment:
+  statements:
+    - {source: "SOC-001: Vault CE/WE/rdata/zeroize identically 0 in non-M mode", lean: PhysProofSoC.RtlIr.ir_vault_gate_blocks_non_mmode, module: PhysProofSoC.RtlIr, status: proved, note: "Emitted pp_vault_gate AST; proof_key soc_vault_gate."}
+    - {source: "SOC-002: PMP L=1 lock byte immutable until hardware reset (all 8 entries)", lean: PhysProofSoC.RtlIr.ir_pmp_lock_byte_immutable, module: PhysProofSoC.RtlIr, status: proved, note: "Emitted pp_pmp_lock_byte AST + writePmpCfg0Locked_preserves_locked8; proof_key soc_pmp_lock."}
+    - {source: "SOC-003: Constant-time F_{2^61-1} MAC61 equals LeanOS.ItsCrypto.wcMac61", lean: PhysProofSoC.Mac61Tile.hwMac61_eq_wcMac61, module: PhysProofSoC.Mac61Tile, status: proved, note: "1/(2^61-1) P=NP-invariant bound; proof_key soc_mac61_eq."}
+    - {source: "SOC-004: Landauer erasure <= toggle <= 64, zeroize = popcount(secret)", lean: PhysProofSoC.LandauerTile.bitErasures_zeroize_exact, module: PhysProofSoC.LandauerTile, status: proved, note: "Architectural CSRs 0xBC0/0xBC1; proof_key soc_landauer_zeroize."}
+    - {source: "SOC-005: 4-phase RTL FSM refines LeanOS.Stage3Isa.stepStage3 & boots 10 ROMs", lean: PhysProofSoC.RefinementProof.rtl_inst_refines_stepStage3, module: PhysProofSoC.RefinementProof, status: proved, note: "RV64IMW+Zicsr+S-mode+Sv39+8-PMP+UART0; proof_key soc_stage3_refines."}
+    - {source: "SOC-006: Cycle-accurate wire-level Secret Vault noninterference (Sv39+8-PMP+custom-0)", lean: PhysProofSoC.RefinementProof.rtl_cycle_vault_noninterference, module: PhysProofSoC.RefinementProof, status: proved, note: "Covers digital RTL wires + Sv39 PTW + Landauer CSRs; proof_key soc_cycle_ni."}
+    - {source: "SOC-007: Emitted Verilog-2005 vs ECP5/SKY130 gate netlist equivalence (8/8)", lean: "(Yosys equiv / SymbiYosys)", module: PhysProofSoC.SiliconScopeLedger, status: equivalence-checked, note: "Compositional SAT equivalence outside Lean kernel."}
+    - {source: "SOC-008: OpenROAD PnR, lithography, analog TRNG, EM/DPA side channels", lean: "(Explicit Physical TCB)", module: PhysProofSoC.SiliconScopeLedger, status: physical-tcb, note: "Outside formal proof; LibreLane DRC/LVS/STA on SKY130A."}
+    - {source: "SOC-009: Verified custom-0 (pp.mac61 + M-mode-only pp.zeroize trap)", lean: PhysProofSoC.RefinementProof.rtl_custom0_zeroize_traps_non_mmode, module: PhysProofSoC.RefinementProof, status: proved, note: "pp_custom0_dec AST + 4-phase RTL; proof_keys soc_custom0_dec, soc_custom0_mac61, soc_custom0_zeroize_trap."}
+    - {source: "SOC-010: Live Sv39 Page Fault vs physical Vault PMP1 Access Fault separation", lean: PhysProofSoC.RefinementProof.rtl_sv39_separates_page_fault_from_vault_pmp_fault, module: PhysProofSoC.RefinementProof, status: proved, note: "mcause=12/13/15 vs mcause=5 with vault_ce=0; proof_key soc_sv39_vault_sep."}
+    - {source: "Unified 13-edge PhysProof <-> LeanOS <-> PhysProofSoC traceability chain", lean: PhysProofSoC.SiliconScopeLedger.theoremToSiliconChain, module: PhysProofSoC.SiliconScopeLedger, status: proved, note: "13 unique PhysProof modules serialized by EmitMain into build/ledger.json and soc.json."}
+acknowledgements: "Built with Lean 4 (v4.36.0), lean-os, Verilator, Icarus Verilog, Yosys, LibreLane/OpenROAD (SKY130A), Rust/wasm32, lean4export, and nanoda_lib."
