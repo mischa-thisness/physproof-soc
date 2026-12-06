@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Upgraded `#![no_std]` `crates/soc-wasm` (`v0.2.0`) to bit-exact Stage-3 + `custom-0` parity (preserving the 56-byte `WireSample` C ABI, adding `soc_satp`, `soc_mmu_walks`, `soc_pmpaddr(0..8)`, and 6/6 unit tests).
 - **Ecosystem-Aligned `formalization.yaml` (`v0.4`) & Unified 13-Edge Theory↔OS↔Silicon Chain (`PhysProofSoC/SiliconScopeLedger.lean`, `PhysProofSoC/EmitMain.lean`):**
   - Added `SOC-009` (`custom-0` ISA) and `SOC-010` (Sv39 + 8-PMP defense-in-depth) to `SiliconScopeLedger` (10 entries total), promoted the 13-edge `theoremToSiliconChain` into Lean with compile-time `decide` checks + `chain_theorems_exist_in_env`, and added strictly `mathlib-initiative/formalization.yaml` `v0.4`-valid metadata.
+- **Sovereign Studio Documentation, Live Observatory Showcases & Visual Identity (`README.md`, `docs/assets/`):**
+  - Added Sovereign Studio visual suite (`docs/assets/icon.png`, `docs/assets/hero-banner.png`, `docs/assets/social-preview.png`, `docs/assets/architecture.png`), plus 2x Retina captures from the live `https://physproof.thisness.us/#soc` observatory (`docs/assets/showcase-verification.png` and `docs/assets/showcase-silicon-die.png`).
+  - Expanded `README.md` with the Proof-to-Transistor narrative pitch, complete memory/PMP/CSR map, verified subsystem breakdown, exact Lean 4 theorem/ROM/mutant inventory, real CI-verified SKY130A LibreLane 3.0.17 (`5,692` PPLS cells, `0` DRC, `0` LVS, `28.94 MHz`) and Lattice ECP5 / `yosys equiv` (8/8) PPA tables, `SiliconScopeLedger` 3-tier trust boundary, PhysProof ecosystem links, and `AI Authorship & Provenance`.
 
 ## [0.1.2] - 2026-12-05
 
@@ -53,3 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Epistemic Trust Ledger (`PhysProofSoC/SiliconScopeLedger.lean`)**: Compile-time registry separating `LeanKernelProved`, `EquivalenceChecked`, and `PhysicalTCB`.
 - **Cycle-Accurate Rust/Wasm Twin (`crates/soc-wasm/`)**: `#![no_std]` `wasm32-unknown-unknown` RTL simulator exposing clock-by-clock `RtlSignals` ring buffer for `physproof.thisness.us/#soc`.
 - **Autonomous Loop Gatekeeper (`scripts/soc_loop.py`) & Linux EDA CI (`.github/workflows/ci.yml`)**: Automated Lean kernel + `#print axioms` + mutant rejection + Rust/Wasm + Verilator + Yosys (`ECP5` & `SKY130`) + `yosys equiv` verification and live `?ch=live&room=soc` telemetry emission.
+
+[Unreleased]: https://github.com/mischa-thisness/physproof-soc/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/mischa-thisness/physproof-soc/releases/tag/v0.2.0
+
