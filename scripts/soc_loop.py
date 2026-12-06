@@ -467,7 +467,7 @@ def main() -> int:
     if do_stream:
         stream_event(args.endpoint, args.room, live_token, kind="status", text="[1/5 LEAN] Building PhysProofSoC v0.2 kernel proofs (Stage-3 RV64IMW + Sv39 + 8-PMP + custom-0)...")
 
-    rc_build, out_build, dt_build = run_cmd([lake, "build"])
+    rc_build, out_build, dt_build = run_cmd([lake, "build"], timeout=900)
     if rc_build != 0:
         print(out_build)
         return rc_build

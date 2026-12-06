@@ -7,8 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Cold CI Lean Build Timeout & Version Sync (`lakefile.toml`, `scripts/soc_loop.py`, `.github/workflows/ci.yml`):** Bumped `lakefile.toml` from `0.1.0` to `0.2.0` to match `build/soc.json`, raised `soc_loop.py` `lake build` timeout from `300s` to `900s`, and added `~/.elan` + `.lake` caching in CI.
 
 ### Changed
+- **CI Security Hardening & RTL-Gated SKY130A Job (`.github/workflows/ci.yml`):** Added explicit `permissions: contents: read`, `persist-credentials: false`, `concurrency` cancellation for PRs, commit-SHA pinning across all GitHub Actions, normalized `PHYSPROOF_ENDPOINT` trailing slashes, and RTL/EDA path-change gating on the 30-minute Dockerized `sky130-librelane` job (still runnable anytime via `workflow_dispatch`).
 - **OLED × Google Neon Visual Rebrand & Technical Copy Polish (`README.md`, `docs/assets/`, `llms.txt`, `SECURITY.md`, `mcp/README.md`, `skills/`):** Regenerated hero banner, GitHub social preview, luminous vector icon, architecture blueprint, and showcase frames in true `#000000` OLED Neon styling, and refined repo descriptions, badges, and docs to focus on concrete engineering specifications and technical differentiators.
 ## [0.2.0] - 2026-12-05
 
