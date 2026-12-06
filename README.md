@@ -1,8 +1,8 @@
-<!-- sovereign-studio:hero:start -->
+<!-- oled-neon:hero:start -->
 <p align="center">
   <img src="docs/assets/hero-banner.png" alt="PhysProof-SoC — Proof-to-Transistor Formally Verified RISC-V Silicon" width="100%" />
 </p>
-<!-- sovereign-studio:hero:end -->
+<!-- oled-neon:hero:end -->
 
 # PhysProof-SoC (`v0.2`)
 
@@ -34,7 +34,7 @@ Most formal software verification stops at the ISA boundary: it proves a kernel 
 
 ---
 
-<!-- sovereign-studio:showcase:start -->
+<!-- oled-neon:showcase:start -->
 ## Live Observatory & Silicon Showcase
 
 Inspect live RTL wire traces, run the `#![no_std]` `soc.wasm` cycle-accurate 240Hz logic analyzer, explore the real SKY130A 5,692-cell die layout, and re-verify 11 RTL proof closures independently in your browser via `nanoda_lib 0.4.33` Wasm at [**`https://physproof.thisness.us/#soc`**](https://physproof.thisness.us/#soc).
@@ -46,7 +46,7 @@ Inspect live RTL wire traces, run the `#![no_std]` `soc.wasm` cycle-accurate 240
 <p align="center">
   <img src="docs/assets/showcase-silicon-die.png" alt="Real SKY130A Physical Die Layout (5,692 Placed Cells, 0 DRC / 0 LVS) and 13-Edge Theory-to-OS-to-Silicon Traceability Chain" width="100%" />
 </p>
-<!-- sovereign-studio:showcase:end -->
+<!-- oled-neon:showcase:end -->
 
 ---
 
