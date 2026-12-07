@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+- **Archived & Consolidated into `mischa-thisness/physproof-system` (`README.md`):** Added top-of-README archival migration pointer directing users and contributors to `mischa-thisness/physproof-system` (`silicon/`, `integration/`) following completion of the Phase 3 L6 ↔ L2/L3 kernel bridges in `PhysProof` and live verification at `https://physproof.thisness.us/#soc`.
+
 ### Fixed
 - **Cold CI Lean Build Timeout & Version Sync (`lakefile.toml`, `scripts/soc_loop.py`, `.github/workflows/ci.yml`):** Bumped `lakefile.toml` from `0.1.0` to `0.2.0` to match `build/soc.json`, raised `soc_loop.py` `lake build` timeout from `300s` to `900s`, and added `~/.elan` + `.lake` caching in CI.
 

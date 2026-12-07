@@ -1,3 +1,12 @@
+> [!IMPORTANT]
+> **Archived — Consolidated into [`mischa-thisness/physproof-system`](https://github.com/mischa-thisness/physproof-system)**
+>
+> All active development of the Proof-to-Transistor RISC-V SoC RTL, hardware mutants, SKY130A LibreLane tapeout loop, and `SiliconScopeLedger` has moved (with full Git history preserved) into the unified 4-package diamond repository [`mischa-thisness/physproof-system`](https://github.com/mischa-thisness/physproof-system):
+> - **`silicon/`** (`PhysProofSoC`, zero dependency on `os/` — directly imported by [`mischa-thisness/PhysProof`](https://github.com/mischa-thisness/PhysProof))
+> - **`integration/`** (`PhysProofSystem`, 10-ROM RTL boot verification and `emit_soc` Verilog/ledger emitter)
+>
+> Live Observatory: [**physproof.thisness.us/#soc**](https://physproof.thisness.us/#soc)
+
 <!-- oled-neon:hero:start -->
 <p align="center">
   <img src="docs/assets/hero-banner.png" alt="PhysProof-SoC — Proof-to-Transistor Formally Verified RISC-V Silicon" width="100%" />
